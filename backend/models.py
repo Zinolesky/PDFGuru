@@ -87,6 +87,8 @@ class DocumentTemplate(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str = Field(index=True)
     pdf_filename: str
+    blob_url: Optional[str] = Field(default=None)
+    blob_pathname: Optional[str] = Field(default=None)
     page_count: int = Field(default=1)
     analysis_method: Optional[str] = Field(default="geometry")
     analysis_summary_json: Optional[str] = Field(default=None)
@@ -181,3 +183,12 @@ class ProfileRead(BaseModel):
     data: Dict[str, Any]
     created_at: datetime
     updated_at: datetime
+
+
+class TemplateFromBlobRequest(BaseModel):
+    blob_url: str
+    blob_pathname: Optional[str] = None
+    filename: str
+    document_name: Optional[str] = None
+    auto_analyze: bool = True
+    use_vision: bool = True

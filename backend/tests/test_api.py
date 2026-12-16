@@ -331,3 +331,85 @@ def test_missing_pdf_templates_excluded_and_dictionary_has_questions(client: Tes
         assert tid not in list_ids
     finally:
         client.delete(f"/api/templates/{tid}")
+
+
+def test_create_template_from_blob_and_ssrf_guard(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """Verifies `/api/templates/from-blob` rejects non-Blob URLs and ingests valid Blob PDFs."""
+    bad_res = client.post(
+        "/api/templates/from-blob",
+        json={
+            "blob_url": "https://example.com/evil.pdf",
+            "filename": "evil.pdf",
+            "auto_analyze": False,
+            "use_vision": False,
+        },
+    )
+    assert bad_res.status_code == 400
+
+    pdf_bytes = _make_sample_pdf_bytes()
+    deleted_urls = []
+
+    async def fake_download(url: str) -> bytes:
+        assert "blob.vercel-storage.com" in url
+        return pdf_bytes
+
+    async def fake_delete(url: str | None) -> None:
+        if url:
+            deleted_urls.append(url)
+
+    monkeypatch.setattr("main._download_private_blob", fake_download)
+    monkeypatch.setattr("main._delete_private_blob", fake_delete)
+
+    blob_url = "https://abc123.private.blob.vercel-storage.com/forms/large-sample-xyz.pdf"
+    res = client.post(
+        "/api/templates/from-blob",
+        json={
+            "blob_url": blob_url,
+            "blob_pathname": "forms/large-sample-xyz.pdf",
+            "filename": "large-sample.pdf",
+            "document_name": "Large Blob PDF",
+            "auto_analyze": True,
+            "use_vision": False,
+        },
+    )
+    assert res.status_code == 200
+    created = res.json()
+    tid = created["id"]
+    try:
+        assert created["name"] == "Large Blob PDF"
+        assert created["page_count"] == 1
+        assert len(created["mappings"]) >= 1
+    finally:
+        del_res = client.delete(f"/api/templates/{tid}")
+        assert del_res.status_code == 200
+        assert deleted_urls == [blob_url]
+
+
+def test_generate_pdf_returns_blob_download_url_when_large_on_vercel(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """Verifies >4 MB stamped PDFs on Vercel offload to private Blob and return a download URL."""
+    tpl = client.get("/api/templates").json()[0]
+
+    async def fake_upload(pathname: str, data_bytes: bytes):
+        assert pathname.startswith("stamped/")
+        assert len(data_bytes) > 4 * 1024 * 1024
+        return {
+            "url": "https://abc123.private.blob.vercel-storage.com/" + pathname,
+            "pathname": pathname,
+        }
+
+    monkeypatch.setattr("main.IS_VERCEL", True)
+    monkeypatch.setattr("main.VERCEL_RESPONSE_SAFE_BYTES", 4 * 1024 * 1024)
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_test_token")
+    monkeypatch.setattr("main._upload_private_blob", fake_upload)
+    monkeypatch.setattr("main.stamp_pdf", lambda **kwargs: b"%PDF-1.4\n" + (b"0" * (4 * 1024 * 1024 + 128)))
+
+    gen_res = client.post(
+        "/api/generate-pdf",
+        json={"template_id": tpl["id"], "form_data": {"full_name": "Large Output Test"}},
+    )
+    assert gen_res.status_code == 200
+    payload = gen_res.json()
+    assert payload["download_url"].startswith("/api/blob-url?pathname=stamped/")
+    assert payload["filename"].endswith(".pdf")

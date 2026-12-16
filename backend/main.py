@@ -7,13 +7,15 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote, urlparse
 
 import anyio
+import httpx
 import pymupdf
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 from sqlmodel import Session, SQLModel, create_engine, select
 
@@ -31,6 +33,7 @@ from models import (
     ProfileRead,
     SavedProfile,
     ScrapedContentResponse,
+    TemplateFromBlobRequest,
     UniversalFormData,
 )
 from pdf_analyzer import (
@@ -57,6 +60,7 @@ DATABASE_URL = f"sqlite:///{DB_PATH}"
 
 MAX_PDF_BYTES = int(os.getenv("MAX_PDF_MB", "25")) * 1024 * 1024
 MAX_IMAGE_BYTES = int(os.getenv("MAX_IMAGE_MB", "10")) * 1024 * 1024
+VERCEL_RESPONSE_SAFE_BYTES = 4 * 1024 * 1024
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 
@@ -69,6 +73,8 @@ def get_session():
 def _ensure_sqlite_columns() -> None:
     """Non-destructive schema evolution for existing SQLite databases."""
     migrations = [
+        "ALTER TABLE documenttemplate ADD COLUMN blob_url VARCHAR",
+        "ALTER TABLE documenttemplate ADD COLUMN blob_pathname VARCHAR",
         "ALTER TABLE documenttemplate ADD COLUMN analysis_method VARCHAR",
         "ALTER TABLE documenttemplate ADD COLUMN analysis_summary_json VARCHAR",
         "ALTER TABLE documenttemplate ADD COLUMN scraped_content_json VARCHAR",
@@ -143,16 +149,104 @@ def _persist_detected_mappings(
 
 
 def _prune_missing_pdf_templates(session: Session) -> int:
-    """Deletes stale DocumentTemplate rows whose PDF file no longer exists on disk."""
+    """Deletes stale DocumentTemplate rows whose PDF file no longer exists on disk or in Blob."""
     removed = 0
     for tpl in session.exec(select(DocumentTemplate)).all():
         pdf_path = os.path.join(UPLOADS_DIR, tpl.pdf_filename)
-        if not os.path.exists(pdf_path):
+        if not os.path.exists(pdf_path) and not tpl.blob_url:
             session.delete(tpl)
             removed += 1
     if removed:
         session.commit()
     return removed
+
+
+def _is_allowed_blob_url(blob_url: str) -> bool:
+    try:
+        parsed = urlparse((blob_url or "").strip())
+    except Exception:
+        return False
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and (
+        host == "blob.vercel-storage.com" or host.endswith(".blob.vercel-storage.com")
+    )
+
+
+async def _download_private_blob(blob_url: str) -> bytes:
+    if not _is_allowed_blob_url(blob_url):
+        raise HTTPException(status_code=400, detail="Invalid Vercel Blob URL")
+    headers: Dict[str, str] = {}
+    blob_token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
+    if blob_token:
+        headers["Authorization"] = f"Bearer {blob_token}"
+    async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+        resp = await client.get(blob_url, headers=headers)
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to download uploaded PDF from Blob storage (HTTP {resp.status_code})",
+        )
+    if len(resp.content) > MAX_PDF_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"PDF file exceeds maximum allowed size of {MAX_PDF_BYTES // (1024 * 1024)} MB",
+        )
+    return resp.content
+
+
+async def _upload_private_blob(pathname: str, data_bytes: bytes) -> Dict[str, str]:
+    blob_token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
+    if not blob_token:
+        raise HTTPException(status_code=500, detail="BLOB_READ_WRITE_TOKEN is not configured")
+    clean_path = pathname.lstrip("/")
+    headers = {
+        "Authorization": f"Bearer {blob_token}",
+        "x-api-version": "7",
+        "x-access": "private",
+        "content-type": "application/pdf",
+        "x-add-random-suffix": "1",
+    }
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        resp = await client.put(
+            f"https://blob.vercel-storage.com/{clean_path}",
+            content=data_bytes,
+            headers=headers,
+        )
+    if resp.status_code not in (200, 201):
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to store generated PDF in Blob storage (HTTP {resp.status_code})",
+        )
+    return resp.json()
+
+
+async def _delete_private_blob(blob_url: Optional[str]) -> None:
+    if not blob_url or not _is_allowed_blob_url(blob_url):
+        return
+    blob_token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
+    if not blob_token:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            await client.post(
+                "https://blob.vercel-storage.com/delete",
+                json={"urls": [blob_url]},
+                headers={"Authorization": f"Bearer {blob_token}"},
+            )
+    except Exception:
+        pass
+
+
+async def _ensure_local_pdf_path(template: DocumentTemplate) -> str:
+    pdf_path = os.path.join(UPLOADS_DIR, template.pdf_filename)
+    if os.path.exists(pdf_path):
+        return pdf_path
+    if template.blob_url:
+        pdf_bytes = await _download_private_blob(template.blob_url)
+        with open(pdf_path, "wb") as f:
+            f.write(pdf_bytes)
+        return pdf_path
+    raise HTTPException(status_code=404, detail="PDF file missing on disk")
 
 
 _DB_INITIALIZED = False
@@ -241,7 +335,7 @@ def list_templates(session: Session = Depends(get_session)):
     return [
         _serialize_template(t)
         for t in templates
-        if os.path.exists(os.path.join(UPLOADS_DIR, t.pdf_filename))
+        if os.path.exists(os.path.join(UPLOADS_DIR, t.pdf_filename)) or bool(t.blob_url)
     ]
 
 
@@ -306,23 +400,19 @@ def get_template_dictionary_format(
     )
 
 
-@app.post("/api/templates", response_model=DocumentTemplateRead)
-async def create_template(
-    document_name: Optional[str] = Form(None),
-    auto_analyze: bool = Form(True),
-    use_vision: bool = Form(True),
-    pdf_file: UploadFile = File(...),
-    session: Session = Depends(get_session),
-):
-    """
-    Uploads ANY PDF document, scrapes its full content & vector geometry, detects questions
-    and answer locations (AcroForm -> Gemini Vision + Geometry Snapping -> Offline Vector Engine),
-    and returns the ready-to-fill document template.
-    """
-    if not pdf_file.filename or not pdf_file.filename.lower().endswith(".pdf"):
+async def _create_template_from_bytes(
+    *,
+    pdf_bytes: bytes,
+    filename: str,
+    document_name: Optional[str],
+    auto_analyze: bool,
+    use_vision: bool,
+    session: Session,
+    blob_url: Optional[str] = None,
+    blob_pathname: Optional[str] = None,
+) -> DocumentTemplateRead:
+    if not filename or not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Uploaded file must be a PDF document")
-
-    pdf_bytes = await pdf_file.read()
     if not pdf_bytes:
         raise HTTPException(status_code=400, detail="Uploaded PDF file is empty")
     if len(pdf_bytes) > MAX_PDF_BYTES:
@@ -340,10 +430,10 @@ async def create_template(
 
     doc_title = (document_name or "").strip()
     if not doc_title:
-        base = os.path.splitext(os.path.basename(pdf_file.filename))[0]
+        base = os.path.splitext(os.path.basename(filename))[0]
         doc_title = re.sub(r"[_\-]+", " ", base).strip() or "Uploaded PDF Document"
 
-    clean_orig = re.sub(r"[^a-zA-Z0-9._\-]", "_", os.path.basename(pdf_file.filename))
+    clean_orig = re.sub(r"[^a-zA-Z0-9._\-]", "_", os.path.basename(filename))
     safe_filename = f"{uuid.uuid4().hex[:10]}_{clean_orig}"
     filepath = os.path.join(UPLOADS_DIR, safe_filename)
     with open(filepath, "wb") as f:
@@ -367,6 +457,8 @@ async def create_template(
         template = DocumentTemplate(
             name=doc_title,
             pdf_filename=safe_filename,
+            blob_url=blob_url,
+            blob_pathname=blob_pathname,
             page_count=page_count,
             analysis_method=analysis_method,
             analysis_summary_json=analysis_summary_json,
@@ -392,6 +484,52 @@ async def create_template(
     return _serialize_template(template)
 
 
+@app.post("/api/templates", response_model=DocumentTemplateRead)
+async def create_template(
+    document_name: Optional[str] = Form(None),
+    auto_analyze: bool = Form(True),
+    use_vision: bool = Form(True),
+    pdf_file: UploadFile = File(...),
+    session: Session = Depends(get_session),
+):
+    """
+    Uploads ANY PDF document, scrapes its full content & vector geometry, detects questions
+    and answer locations (AcroForm -> Gemini Vision + Geometry Snapping -> Offline Vector Engine),
+    and returns the ready-to-fill document template.
+    """
+    pdf_bytes = await pdf_file.read()
+    return await _create_template_from_bytes(
+        pdf_bytes=pdf_bytes,
+        filename=pdf_file.filename or "",
+        document_name=document_name,
+        auto_analyze=auto_analyze,
+        use_vision=use_vision,
+        session=session,
+    )
+
+
+@app.post("/api/templates/from-blob", response_model=DocumentTemplateRead)
+async def create_template_from_blob(
+    payload: TemplateFromBlobRequest,
+    session: Session = Depends(get_session),
+):
+    """Ingests a PDF uploaded directly to Vercel Blob (>4.5 MB safe) and runs the analyzer."""
+    pdf_bytes = await _download_private_blob(payload.blob_url)
+    pathname = payload.blob_pathname
+    if not pathname:
+        pathname = urlparse(payload.blob_url).path.lstrip("/")
+    return await _create_template_from_bytes(
+        pdf_bytes=pdf_bytes,
+        filename=payload.filename,
+        document_name=payload.document_name,
+        auto_analyze=payload.auto_analyze,
+        use_vision=payload.use_vision,
+        session=session,
+        blob_url=payload.blob_url,
+        blob_pathname=pathname or None,
+    )
+
+
 @app.post("/api/templates/{template_id}/analyze", response_model=DocumentTemplateRead)
 async def analyze_existing_template(
     template_id: int,
@@ -402,9 +540,7 @@ async def analyze_existing_template(
     template = session.get(DocumentTemplate, template_id)
     if not template:
         raise HTTPException(status_code=404, detail="Document template not found")
-    pdf_path = os.path.join(UPLOADS_DIR, template.pdf_filename)
-    if not os.path.exists(pdf_path):
-        raise HTTPException(status_code=404, detail="PDF file missing on disk")
+    pdf_path = await _ensure_local_pdf_path(template)
 
     analysis = await anyio.to_thread.run_sync(
         lambda: analyze_pdf_document(pdf_path, use_vision=use_vision)
@@ -428,12 +564,13 @@ async def analyze_existing_template(
 
 
 @app.delete("/api/templates/{template_id}")
-def delete_template(template_id: int, session: Session = Depends(get_session)):
+async def delete_template(template_id: int, session: Session = Depends(get_session)):
     template = session.get(DocumentTemplate, template_id)
     if not template:
         raise HTTPException(status_code=404, detail="Document template not found")
 
     pdf_filename = template.pdf_filename
+    blob_url = template.blob_url
     session.delete(template)
     session.commit()
 
@@ -448,32 +585,37 @@ def delete_template(template_id: int, session: Session = Depends(get_session)):
                 os.remove(pdf_path)
             except OSError:
                 pass
+        await _delete_private_blob(blob_url)
 
     return {"deleted": True, "id": template_id}
 
 
 @app.get("/api/templates/{template_id}/pdf")
-def get_template_pdf(template_id: int, session: Session = Depends(get_session)):
+async def get_template_pdf(template_id: int, session: Session = Depends(get_session)):
     template = session.get(DocumentTemplate, template_id)
     if not template:
         raise HTTPException(status_code=404, detail="Document template not found")
     pdf_path = os.path.join(UPLOADS_DIR, template.pdf_filename)
-    if not os.path.exists(pdf_path):
-        raise HTTPException(status_code=404, detail="PDF file missing on disk")
+    if IS_VERCEL and template.blob_pathname and (
+        not os.path.exists(pdf_path) or os.path.getsize(pdf_path) > VERCEL_RESPONSE_SAFE_BYTES
+    ):
+        return RedirectResponse(
+            url=f"/api/blob-url?pathname={quote(template.blob_pathname)}",
+            status_code=302,
+        )
+    pdf_path = await _ensure_local_pdf_path(template)
     return FileResponse(pdf_path, media_type="application/pdf", filename=template.pdf_filename)
 
 
 @app.get("/api/templates/{template_id}/page-image/{page_number}")
-def get_template_page_image(
+async def get_template_page_image(
     template_id: int, page_number: int = 1, session: Session = Depends(get_session)
 ):
     """High-DPI PNG fallback render of a PDF page using PyMuPDF (sync -> runs in worker threadpool)."""
     template = session.get(DocumentTemplate, template_id)
     if not template:
         raise HTTPException(status_code=404, detail="Document template not found")
-    pdf_path = os.path.join(UPLOADS_DIR, template.pdf_filename)
-    if not os.path.exists(pdf_path):
-        raise HTTPException(status_code=404, detail="PDF file missing on disk")
+    pdf_path = await _ensure_local_pdf_path(template)
     doc = pymupdf.open(pdf_path)
     idx = max(0, min(len(doc) - 1, page_number - 1))
     page = doc[idx]
@@ -795,9 +937,7 @@ async def generate_pdf_endpoint(
     if not template:
         raise HTTPException(status_code=404, detail="Document template not found")
 
-    pdf_path = os.path.join(UPLOADS_DIR, template.pdf_filename)
-    if not os.path.exists(pdf_path):
-        raise HTTPException(status_code=404, detail="Template PDF file not found on disk")
+    pdf_path = await _ensure_local_pdf_path(template)
 
     mappings = session.exec(
         select(FieldMapping).where(FieldMapping.template_id == template_id)
@@ -832,6 +972,19 @@ async def generate_pdf_endpoint(
     )
     safe_person = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(person_label).replace(" ", "_"))
     filename = f"PDFGuru_{safe_doc}_{safe_person}.pdf"
+
+    if (
+        IS_VERCEL
+        and len(stamped_bytes) > VERCEL_RESPONSE_SAFE_BYTES
+        and os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
+    ):
+        blob_res = await _upload_private_blob(f"stamped/{uuid.uuid4().hex[:10]}_{filename}", stamped_bytes)
+        return JSONResponse(
+            {
+                "download_url": f"/api/blob-url?pathname={quote(blob_res['pathname'])}",
+                "filename": filename,
+            }
+        )
 
     return Response(
         content=stamped_bytes,
