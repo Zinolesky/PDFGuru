@@ -37,6 +37,7 @@ export async function GET(request: Request): Promise<Response> {
     const { presignedUrl } = await presignUrl(token, {
       pathname,
       operation: 'get',
+      access: 'private',
       validUntil: Date.now() + 5 * 60 * 1000,
     });
 

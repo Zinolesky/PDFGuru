@@ -6,7 +6,7 @@ import shutil
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlparse
 
 import anyio
@@ -172,13 +172,30 @@ def _is_allowed_blob_url(blob_url: str) -> bool:
     )
 
 
+def _resolve_blob_auth() -> Optional[Tuple[str, str]]:
+    """Returns `(bearer_token, store_id)` from `BLOB_READ_WRITE_TOKEN` or Vercel OIDC env vars."""
+    rw_token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
+    if rw_token:
+        parts = rw_token.split("_")
+        store_id = parts[3] if len(parts) >= 4 and rw_token.startswith("vercel_blob_rw_") else ""
+        return rw_token, store_id
+
+    oidc_token = os.getenv("VERCEL_OIDC_TOKEN", "").strip()
+    store_id = os.getenv("BLOB_STORE_ID", "").strip()
+    if oidc_token and store_id:
+        if store_id.startswith("store_"):
+            store_id = store_id[len("store_") :]
+        return oidc_token, store_id
+    return None
+
+
 async def _download_private_blob(blob_url: str) -> bytes:
     if not _is_allowed_blob_url(blob_url):
         raise HTTPException(status_code=400, detail="Invalid Vercel Blob URL")
     headers: Dict[str, str] = {}
-    blob_token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
-    if blob_token:
-        headers["Authorization"] = f"Bearer {blob_token}"
+    auth = _resolve_blob_auth()
+    if auth:
+        headers["Authorization"] = f"Bearer {auth[0]}"
     async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
         resp = await client.get(blob_url, headers=headers)
     if resp.status_code != 200:
@@ -195,20 +212,23 @@ async def _download_private_blob(blob_url: str) -> bytes:
 
 
 async def _upload_private_blob(pathname: str, data_bytes: bytes) -> Dict[str, str]:
-    blob_token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
-    if not blob_token:
-        raise HTTPException(status_code=500, detail="BLOB_READ_WRITE_TOKEN is not configured")
+    auth = _resolve_blob_auth()
+    if not auth:
+        raise HTTPException(status_code=500, detail="Vercel Blob credentials are not configured")
+    bearer_token, store_id = auth
     clean_path = pathname.lstrip("/")
-    headers = {
-        "Authorization": f"Bearer {blob_token}",
-        "x-api-version": "7",
+    headers: Dict[str, str] = {
+        "Authorization": f"Bearer {bearer_token}",
+        "x-api-version": "13",
         "x-access": "private",
         "content-type": "application/pdf",
         "x-add-random-suffix": "1",
     }
+    if store_id:
+        headers["x-vercel-blob-store-id"] = store_id
     async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.put(
-            f"https://blob.vercel-storage.com/{clean_path}",
+            f"https://vercel.com/api/blob/?pathname={quote(clean_path, safe='/')}",
             content=data_bytes,
             headers=headers,
         )
@@ -223,15 +243,22 @@ async def _upload_private_blob(pathname: str, data_bytes: bytes) -> Dict[str, st
 async def _delete_private_blob(blob_url: Optional[str]) -> None:
     if not blob_url or not _is_allowed_blob_url(blob_url):
         return
-    blob_token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
-    if not blob_token:
+    auth = _resolve_blob_auth()
+    if not auth:
         return
+    bearer_token, store_id = auth
+    headers: Dict[str, str] = {
+        "Authorization": f"Bearer {bearer_token}",
+        "x-api-version": "13",
+    }
+    if store_id:
+        headers["x-vercel-blob-store-id"] = store_id
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             await client.post(
-                "https://blob.vercel-storage.com/delete",
+                "https://vercel.com/api/blob/delete",
                 json={"urls": [blob_url]},
-                headers={"Authorization": f"Bearer {blob_token}"},
+                headers=headers,
             )
     except Exception:
         pass
@@ -976,7 +1003,7 @@ async def generate_pdf_endpoint(
     if (
         IS_VERCEL
         and len(stamped_bytes) > VERCEL_RESPONSE_SAFE_BYTES
-        and os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
+        and _resolve_blob_auth() is not None
     ):
         blob_res = await _upload_private_blob(f"stamped/{uuid.uuid4().hex[:10]}_{filename}", stamped_bytes)
         return JSONResponse(

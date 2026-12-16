@@ -12,17 +12,17 @@ function isAuthorized(request: Request): boolean {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!isAuthorized(request)) {
-    return new Response(
-      JSON.stringify({ error: 'Invalid or missing access token' }),
-      { status: 401, headers: { 'Content-Type': 'application/json' } }
-    );
-  }
-
   const maxPdfMb = Math.max(1, Number(process.env.MAX_PDF_MB || '25') || 25);
 
   try {
     const body = (await request.json()) as HandleUploadBody;
+    if (body?.type !== 'blob.upload-completed' && !isAuthorized(request)) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid or missing access token' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
     const jsonResponse = await handleUpload({
       body,
       request,

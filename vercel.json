@@ -5,7 +5,8 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 60,
-      "includeFiles": "backend/**"
+      "includeFiles": "backend/**",
+      "excludeFiles": "backend/{tests/**,Dockerfile,.env*,*.db,uploads/**}"
     }
   },
   "rewrites": [

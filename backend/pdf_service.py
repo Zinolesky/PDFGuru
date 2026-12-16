@@ -2,9 +2,8 @@ import io
 import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
-import numpy as np
 import pymupdf
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageOps
 from models import FieldMapping
 
 # Guard against decompression bombs on user-uploaded images
@@ -65,32 +64,33 @@ def process_signature_transparency(
         blur_radius = max(15, int(min(img.width, img.height) * 0.08))
         bg_estimate = gray.filter(ImageFilter.GaussianBlur(radius=blur_radius))
 
-        rgba_arr = np.asarray(rgba, dtype=np.uint8)
-        gray_arr = np.asarray(gray, dtype=np.int16)
-        bg_arr = np.asarray(bg_estimate, dtype=np.int16)
-
-        local_diff = np.maximum(0, bg_arr - gray_arr)
+        r, g, b, orig_alpha = rgba.split()
+        local_diff = ImageChops.subtract(bg_estimate, gray)
         min_diff = max(10, min(45, int((255 - threshold) * 0.36)))
+        dark_cutoff = min(115, threshold - 55)
 
-        orig_alpha = rgba_arr[:, :, 3]
-        is_visible = orig_alpha >= 15
-        is_ink = is_visible & (
-            ((local_diff >= min_diff) & (gray_arr < threshold))
-            | (gray_arr < min(115, threshold - 55))
+        is_visible = orig_alpha.point(lambda a: 255 if a >= 15 else 0)
+        cond1 = ImageChops.darker(
+            local_diff.point(lambda d: 255 if d >= min_diff else 0),
+            gray.point(lambda v: 255 if v < threshold else 0),
         )
+        cond2 = gray.point(lambda v: 255 if v < dark_cutoff else 0)
+        is_ink = ImageChops.darker(is_visible, ImageChops.lighter(cond1, cond2))
 
-        out_arr = np.zeros_like(rgba_arr, dtype=np.uint8)
-        if np.any(is_ink):
-            strength = np.maximum(local_diff, np.maximum(0, threshold - gray_arr))
-            alpha_vals = np.clip(strength * 4.5, 165, 255).astype(np.uint8)
+        blank = Image.new("RGBA", rgba.size, (0, 0, 0, 0))
+        if is_ink.getbbox():
+            thresh_diff = gray.point(lambda v: max(0, threshold - v))
+            strength = ImageChops.lighter(local_diff, thresh_diff)
+            alpha_vals = strength.point(lambda s: min(255, max(165, int(s * 4.5))))
 
             # Deepen contrast while preserving blue/black/colored ink tint
-            out_arr[is_ink, 0] = (rgba_arr[is_ink, 0].astype(np.float32) * 0.42).astype(np.uint8)
-            out_arr[is_ink, 1] = (rgba_arr[is_ink, 1].astype(np.float32) * 0.42).astype(np.uint8)
-            out_arr[is_ink, 2] = (rgba_arr[is_ink, 2].astype(np.float32) * 0.68).astype(np.uint8)
-            out_arr[is_ink, 3] = alpha_vals[is_ink]
-
-        result_img = Image.fromarray(out_arr, mode="RGBA")
+            r_ink = r.point(lambda v: int(v * 0.42))
+            g_ink = g.point(lambda v: int(v * 0.42))
+            b_ink = b.point(lambda v: int(v * 0.68))
+            ink_img = Image.merge("RGBA", (r_ink, g_ink, b_ink, alpha_vals))
+            result_img = Image.composite(ink_img, blank, is_ink)
+        else:
+            result_img = blank
 
         # Auto-crop transparent margins with small 4px padding
         bbox = result_img.getbbox()

@@ -5,7 +5,6 @@ import re
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Literal, Optional, Tuple
-import numpy as np
 import pymupdf
 from dotenv import load_dotenv
 from google import genai
@@ -411,8 +410,22 @@ def _norm_option_token(s: Optional[str]) -> str:
     return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
 
 
+def _percentile(vals: List[int], q: float) -> float:
+    """Computes the q-th percentile (0-100) using linear interpolation."""
+    if not vals:
+        return 0.0
+    s = sorted(vals)
+    if len(s) == 1:
+        return float(s[0])
+    idx = (q / 100.0) * (len(s) - 1)
+    lo = int(idx)
+    hi = min(len(s) - 1, lo + 1)
+    frac = idx - lo
+    return s[lo] * (1.0 - frac) + s[hi] * frac
+
+
 def _snap_scanned_checkbox_in_image(
-    gray_arr: np.ndarray,
+    gray_img: Image.Image,
     vx: float,
     vy: float,
     pw_pt: float,
@@ -420,9 +433,9 @@ def _snap_scanned_checkbox_in_image(
 ) -> Optional[Tuple[float, float, float, float]]:
     """
     Locates a hollow square/circle checkbox contour near `(vx, vy)` on a scanned page raster
-    using lightweight local NumPy thresholding and 4-connected component analysis.
+    using lightweight local Pillow thresholding and 4-connected component analysis.
     """
-    img_h, img_w = gray_arr.shape
+    img_w, img_h = gray_img.size
     if img_h < 20 or img_w < 20:
         return None
 
@@ -439,25 +452,29 @@ def _snap_scanned_checkbox_in_image(
     py0 = max(0, cy_px - ry)
     py1 = min(img_h, cy_px + ry)
 
-    patch = gray_arr[py0:py1, px0:px1]
-    ph_p, pw_p = patch.shape
+    if px1 - px0 < 8 or py1 - py0 < 8:
+        return None
+    patch_img = gray_img.crop((px0, py0, px1, py1))
+    pw_p, ph_p = patch_img.size
     if ph_p < 8 or pw_p < 8:
         return None
 
-    bg = float(np.percentile(patch, 80))
+    patch_bytes = patch_img.tobytes()
+    bg = _percentile(list(patch_bytes), 80.0)
     thresh = max(100.0, min(195.0, bg - 42.0))
-    dark = patch < thresh
+    dark = [b < thresh for b in patch_bytes]
 
-    visited = np.zeros((ph_p, pw_p), dtype=bool)
+    visited = bytearray(pw_p * ph_p)
     best_dist = 22.0
     best_box: Optional[Tuple[float, float, float, float]] = None
 
     for sy in range(ph_p):
         for sx in range(pw_p):
-            if not dark[sy, sx] or visited[sy, sx]:
+            start_idx = sy * pw_p + sx
+            if not dark[start_idx] or visited[start_idx]:
                 continue
             q = deque([(sy, sx)])
-            visited[sy, sx] = True
+            visited[start_idx] = 1
             min_x = max_x = sx
             min_y = max_y = sy
             area = 0
@@ -474,11 +491,13 @@ def _snap_scanned_checkbox_in_image(
                 if cy_i > max_y:
                     max_y = cy_i
                 for ny, nx in ((cy_i - 1, cx_i), (cy_i + 1, cx_i), (cy_i, cx_i - 1), (cy_i, cx_i + 1)):
-                    if 0 <= ny < ph_p and 0 <= nx < pw_p and dark[ny, nx] and not visited[ny, nx]:
-                        visited[ny, nx] = True
-                        q.append((ny, nx))
+                    if 0 <= ny < ph_p and 0 <= nx < pw_p:
+                        n_idx = ny * pw_p + nx
+                        if dark[n_idx] and not visited[n_idx]:
+                            visited[n_idx] = 1
+                            q.append((ny, nx))
 
-            if area < 10 or area > int(patch.size * 0.45):
+            if area < 10 or area > int(len(patch_bytes) * 0.45):
                 continue
 
             cw = max_x - min_x + 1
@@ -497,8 +516,14 @@ def _snap_scanned_checkbox_in_image(
             iy1 = max_y - max(1, int(round(ch * 0.28))) + 1
             if ix1 <= ix0 or iy1 <= iy0:
                 continue
-            inner_dark = float(np.mean(dark[iy0:iy1, ix0:ix1]))
-            if inner_dark >= 0.35:
+            inner_area = (iy1 - iy0) * (ix1 - ix0)
+            inner_dark_sum = sum(
+                1
+                for ry_i in range(iy0, iy1)
+                for rx_i in range(ix0, ix1)
+                if dark[ry_i * pw_p + rx_i]
+            )
+            if (inner_dark_sum / inner_area) >= 0.35:
                 continue
 
             comp_cx = px0 + (min_x + max_x + 1) * 0.5
@@ -535,7 +560,8 @@ def _snap_vision_checkboxes(
     radio_pool = geometry.get("radio_glyphs", [])
     claimed_cb: set[int] = set()
     claimed_radio: set[int] = set()
-    gray_arr: Optional[np.ndarray] = None
+    gray_img: Optional[Image.Image] = None
+    gray_failed = False
     pw_pt = float(page_scrape.get("width") or 595.0)
     ph_pt = float(page_scrape.get("height") or 842.0)
 
@@ -612,14 +638,14 @@ def _snap_vision_checkboxes(
 
         # Tier 3: Scanned image contour snap when no vector/text candidate exists
         if (page_scrape.get("page_type") == "scanned_image" or not cb_pool) and png_bytes:
-            if gray_arr is None:
+            if gray_img is None and not gray_failed:
                 try:
                     with Image.open(io.BytesIO(png_bytes)) as im:
-                        gray_arr = np.asarray(im.convert("L"), dtype=np.uint8)
+                        gray_img = im.convert("L")
                 except Exception:
-                    gray_arr = np.empty((0, 0), dtype=np.uint8)
-            if gray_arr.size > 0:
-                contour = _snap_scanned_checkbox_in_image(gray_arr, vx, vy, pw_pt, ph_pt)
+                    gray_failed = True
+            if gray_img is not None:
+                contour = _snap_scanned_checkbox_in_image(gray_img, vx, vy, pw_pt, ph_pt)
                 if contour is not None:
                     m["x_pct"], m["y_pct"], m["width_pct"], m["height_pct"] = contour
                     m["detection_source"] = "vision_snapped"
@@ -676,7 +702,7 @@ def _find_interior_digital_obstacle(
 
 
 def _find_interior_scanned_obstacle(
-    gray_arr: np.ndarray,
+    gray_img: Image.Image,
     x: float,
     y: float,
     w: float,
@@ -686,7 +712,7 @@ def _find_interior_scanned_obstacle(
     Detects an isolated tall printed symbol (such as a central ₦, $, £, /) crossing an otherwise
     thin blank underline on a scanned raster page. Returns normalized (obs_x0, obs_x1) or None.
     """
-    img_h, img_w = gray_arr.shape
+    img_w, img_h = gray_img.size
     if img_h < 20 or img_w < 20:
         return None
 
@@ -697,37 +723,41 @@ def _find_interior_scanned_obstacle(
     if px1 - px0 < 20 or py1 - py0 < 8:
         return None
 
-    crop = gray_arr[py0:py1, px0:px1] < 140
-    col_counts = crop.sum(axis=0)
-    if col_counts.size == 0:
+    crop_img = gray_img.crop((px0, py0, px1, py1))
+    cw_p, ch_p = crop_img.size
+    if cw_p == 0 or ch_p == 0:
         return None
+    crop_bytes = crop_img.tobytes()
+    col_counts = [
+        sum(1 for row in range(ch_p) if crop_bytes[row * cw_p + col] < 140)
+        for col in range(cw_p)
+    ]
 
     # Only trim when most of the band is blank/thin underline (avoid multi-word prose paragraphs)
-    med_ink = float(np.median(col_counts))
-    p90_ink = float(np.percentile(col_counts, 90))
+    med_ink = _percentile(col_counts, 50.0)
+    p90_ink = _percentile(col_counts, 90.0)
     if med_ink > 5.0 or p90_ink > 6.0:
         return None
 
     # Use baseline-relative connectivity threshold so wide double-bar glyphs (like ₦) stay one run,
     # while requiring the cluster's peak height to be genuinely tall.
     ink_thresh = max(8, int(round(p90_ink)) + 5)
-    tall_cols = np.where(col_counts >= ink_thresh)[0]
-    if len(tall_cols) == 0:
+    tall_cols = [i for i, c in enumerate(col_counts) if c >= ink_thresh]
+    if not tall_cols:
         return None
 
     bridge_px = max(6, int(round(img_w * 0.008)))
     raw_runs: List[Tuple[int, int]] = []
-    start_c = prev_c = int(tall_cols[0])
+    start_c = prev_c = tall_cols[0]
     for col in tall_cols[1:]:
-        c_int = int(col)
-        if c_int - prev_c > bridge_px:
+        if col - prev_c > bridge_px:
             raw_runs.append((start_c, prev_c))
-            start_c = c_int
-        prev_c = c_int
+            start_c = col
+        prev_c = col
     raw_runs.append((start_c, prev_c))
 
     peak_thresh = max(12, int((py1 - py0) * 0.25))
-    runs = [(s, e) for s, e in raw_runs if int(col_counts[s : e + 1].max()) >= peak_thresh]
+    runs = [(s, e) for s, e in raw_runs if max(col_counts[s : e + 1]) >= peak_thresh]
     if len(runs) != 1:
         return None
 
@@ -757,7 +787,8 @@ def _trim_boxes_around_inline_obstacles(
         return results
 
     lines = page_scrape.get("lines", [])
-    gray_arr: Optional[np.ndarray] = None
+    gray_img: Optional[Image.Image] = None
+    gray_failed = False
 
     for m in results:
         if m.get("type") != "text":
@@ -773,14 +804,14 @@ def _trim_boxes_around_inline_obstacles(
         if lines:
             obs = _find_interior_digital_obstacle(lines, x, y, w, h)
         if obs is None and png_bytes and (page_scrape.get("page_type") == "scanned_image" or not lines):
-            if gray_arr is None:
+            if gray_img is None and not gray_failed:
                 try:
                     with Image.open(io.BytesIO(png_bytes)) as im:
-                        gray_arr = np.asarray(im.convert("L"), dtype=np.uint8)
+                        gray_img = im.convert("L")
                 except Exception:
-                    gray_arr = np.empty((0, 0), dtype=np.uint8)
-            if gray_arr.size > 0:
-                obs = _find_interior_scanned_obstacle(gray_arr, x, y, w, h)
+                    gray_failed = True
+            if gray_img is not None:
+                obs = _find_interior_scanned_obstacle(gray_img, x, y, w, h)
 
         if obs is None:
             continue
