@@ -86,29 +86,7 @@ export default function App() {
         const directPayloadThreshold = 4 * 1024 * 1024;
         let res;
 
-        if (file.size > directPayloadThreshold) {
-          const blob = await upload(file.name, file, {
-            access: 'private',
-            handleUploadUrl: '/api/blob-upload',
-          });
-          const ingestFromBlob = async (useVisionFlag) =>
-            fetch('/api/templates/from-blob', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                blob_url: blob.url,
-                blob_pathname: blob.pathname,
-                filename: file.name,
-                auto_analyze: true,
-                use_vision: useVisionFlag,
-              }),
-            });
-
-          res = await ingestFromBlob(true);
-          if (res.status === 504 || res.status === 502) {
-            res = await ingestFromBlob(false);
-          }
-        } else {
+        const uploadMultipartFallback = async () => {
           const uploadOnce = async (useVisionFlag) => {
             const fd = new FormData();
             fd.append('auto_analyze', 'true');
@@ -120,11 +98,54 @@ export default function App() {
             });
           };
 
-          res = await uploadOnce(true);
+          let r = await uploadOnce(true);
           // If Vercel Serverless hits a 504 timeout on a large multi-page Vision scan, automatically retry with fast offline geometry/AcroForm
-          if (res.status === 504 || res.status === 502) {
-            res = await uploadOnce(false);
+          if (r.status === 504 || r.status === 502) {
+            r = await uploadOnce(false);
           }
+          return r;
+        };
+
+        if (file.size > directPayloadThreshold) {
+          let blob = null;
+          try {
+            blob = await upload(file.name, file, {
+              access: 'private',
+              handleUploadUrl: '/api/blob-upload',
+            });
+          } catch (blobErr) {
+            const isLocalhost =
+              window.location.hostname === 'localhost' ||
+              window.location.hostname === '127.0.0.1';
+            if (isLocalhost) {
+              // Local Vite + FastAPI dev has no Node /api/blob-upload route and no 4.5 MB limit
+              res = await uploadMultipartFallback();
+            } else {
+              throw blobErr;
+            }
+          }
+
+          if (blob) {
+            const ingestFromBlob = async (useVisionFlag) =>
+              fetch('/api/templates/from-blob', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  blob_url: blob.url,
+                  blob_pathname: blob.pathname,
+                  filename: file.name,
+                  auto_analyze: true,
+                  use_vision: useVisionFlag,
+                }),
+              });
+
+            res = await ingestFromBlob(true);
+            if (res.status === 504 || res.status === 502) {
+              res = await ingestFromBlob(false);
+            }
+          }
+        } else {
+          res = await uploadMultipartFallback();
         }
 
         if (!res.ok) {

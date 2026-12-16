@@ -10,15 +10,7 @@
   },
   "rewrites": [
     {
-      "source": "/api/blob-upload",
-      "destination": "/api/blob-upload"
-    },
-    {
-      "source": "/api/blob-url",
-      "destination": "/api/blob-url"
-    },
-    {
-      "source": "/api/(.*)",
+      "source": "/api/((?!blob-upload$|blob-url$).*)",
       "destination": "/api/index.py"
     },
     {
