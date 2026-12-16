@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { upload } from '@vercel/blob/client';
 import {
   FileUp,
   Plus,
@@ -71,30 +72,65 @@ export default function App() {
         });
         return;
       }
+      const maxBytes = 25 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        setAppNotice({
+          type: 'error',
+          text: 'PDF exceeds the 25 MB maximum upload size.',
+        });
+        return;
+      }
       setUploadingPdf(true);
       setAppNotice(null);
       try {
-        const uploadOnce = async (useVisionFlag) => {
-          const fd = new FormData();
-          fd.append('auto_analyze', 'true');
-          fd.append('use_vision', useVisionFlag ? 'true' : 'false');
-          fd.append('pdf_file', file);
-          return fetch('/api/templates', {
-            method: 'POST',
-            body: fd,
-          });
-        };
+        const directPayloadThreshold = 4 * 1024 * 1024;
+        let res;
 
-        let res = await uploadOnce(true);
-        // If Vercel Serverless hits a 504 timeout on a large multi-page Vision scan, automatically retry with fast offline geometry/AcroForm
-        if (res.status === 504 || res.status === 502) {
-          res = await uploadOnce(false);
+        if (file.size > directPayloadThreshold) {
+          const blob = await upload(file.name, file, {
+            access: 'private',
+            handleUploadUrl: '/api/blob-upload',
+          });
+          const ingestFromBlob = async (useVisionFlag) =>
+            fetch('/api/templates/from-blob', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                blob_url: blob.url,
+                blob_pathname: blob.pathname,
+                filename: file.name,
+                auto_analyze: true,
+                use_vision: useVisionFlag,
+              }),
+            });
+
+          res = await ingestFromBlob(true);
+          if (res.status === 504 || res.status === 502) {
+            res = await ingestFromBlob(false);
+          }
+        } else {
+          const uploadOnce = async (useVisionFlag) => {
+            const fd = new FormData();
+            fd.append('auto_analyze', 'true');
+            fd.append('use_vision', useVisionFlag ? 'true' : 'false');
+            fd.append('pdf_file', file);
+            return fetch('/api/templates', {
+              method: 'POST',
+              body: fd,
+            });
+          };
+
+          res = await uploadOnce(true);
+          // If Vercel Serverless hits a 504 timeout on a large multi-page Vision scan, automatically retry with fast offline geometry/AcroForm
+          if (res.status === 504 || res.status === 502) {
+            res = await uploadOnce(false);
+          }
         }
 
         if (!res.ok) {
           let detail =
             res.status === 413
-              ? 'PDF exceeds Vercel Serverless 4.5 MB upload limit. Please compress or split the PDF.'
+              ? 'PDF exceeds upload size limit. Please ensure Vercel Blob is configured or reduce the file size.'
               : `Failed to upload PDF (HTTP ${res.status})`;
           try {
             const err = await res.json();
