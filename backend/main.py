@@ -5,6 +5,7 @@ import re
 import shutil
 import uuid
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlparse
@@ -172,15 +173,18 @@ def _is_allowed_blob_url(blob_url: str) -> bool:
     )
 
 
+_CURRENT_VERCEL_OIDC_TOKEN: ContextVar[str] = ContextVar("_CURRENT_VERCEL_OIDC_TOKEN", default="")
+
+
 def _resolve_blob_auth() -> Optional[Tuple[str, str]]:
-    """Returns `(bearer_token, store_id)` from `BLOB_READ_WRITE_TOKEN` or Vercel OIDC env vars."""
+    """Returns `(bearer_token, store_id)` from `BLOB_READ_WRITE_TOKEN` or Vercel OIDC env/header."""
     rw_token = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
     if rw_token:
         parts = rw_token.split("_")
         store_id = parts[3] if len(parts) >= 4 and rw_token.startswith("vercel_blob_rw_") else ""
         return rw_token, store_id
 
-    oidc_token = os.getenv("VERCEL_OIDC_TOKEN", "").strip()
+    oidc_token = _CURRENT_VERCEL_OIDC_TOKEN.get() or os.getenv("VERCEL_OIDC_TOKEN", "").strip()
     store_id = os.getenv("BLOB_STORE_ID", "").strip()
     if oidc_token and store_id:
         if store_id.startswith("store_"):
@@ -332,16 +336,21 @@ app.add_middleware(
 @app.middleware("http")
 async def optional_access_token_middleware(request: Request, call_next):
     """Ensures DB is initialized (including on serverless cold starts) and enforces optional PDFGURU_ACCESS_TOKEN."""
-    ensure_db_initialized()
-    expected_token = os.getenv("PDFGURU_ACCESS_TOKEN", "").strip()
-    if expected_token and request.url.path.startswith("/api/") and request.url.path != "/api/health":
-        if request.method != "OPTIONS":
-            auth_hdr = request.headers.get("authorization", "")
-            bearer = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
-            provided = request.headers.get("x-api-key", "").strip() or bearer
-            if provided != expected_token:
-                return JSONResponse(status_code=401, content={"detail": "Invalid or missing access token"})
-    return await call_next(request)
+    oidc_header = request.headers.get("x-vercel-oidc-token", "").strip()
+    token_reset = _CURRENT_VERCEL_OIDC_TOKEN.set(oidc_header)
+    try:
+        ensure_db_initialized()
+        expected_token = os.getenv("PDFGURU_ACCESS_TOKEN", "").strip()
+        if expected_token and request.url.path.startswith("/api/") and request.url.path != "/api/health":
+            if request.method != "OPTIONS":
+                auth_hdr = request.headers.get("authorization", "")
+                bearer = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
+                provided = request.headers.get("x-api-key", "").strip() or bearer
+                if provided != expected_token:
+                    return JSONResponse(status_code=401, content={"detail": "Invalid or missing access token"})
+        return await call_next(request)
+    finally:
+        _CURRENT_VERCEL_OIDC_TOKEN.reset(token_reset)
 
 
 @app.get("/api/health")

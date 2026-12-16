@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { upload } from '@vercel/blob/client';
+import { uploadPresigned } from '@vercel/blob/client';
 import {
   FileUp,
   Plus,
@@ -109,7 +109,7 @@ export default function App() {
         if (file.size > directPayloadThreshold) {
           let blob = null;
           try {
-            blob = await upload(file.name, file, {
+            blob = await uploadPresigned(file.name, file, {
               access: 'private',
               handleUploadUrl: '/api/blob-upload',
             });

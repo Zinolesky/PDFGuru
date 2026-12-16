@@ -1,4 +1,8 @@
-import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import { issueSignedToken } from '@vercel/blob';
+import {
+  handleUploadPresigned,
+  type HandleUploadPresignedBody,
+} from '@vercel/blob/client';
 
 function isAuthorized(request: Request): boolean {
   const expectedToken = (process.env.PDFGURU_ACCESS_TOKEN || '').trim();
@@ -15,7 +19,7 @@ export async function POST(request: Request): Promise<Response> {
   const maxPdfMb = Math.max(1, Number(process.env.MAX_PDF_MB || '25') || 25);
 
   try {
-    const body = (await request.json()) as HandleUploadBody;
+    const body = (await request.json()) as HandleUploadPresignedBody;
     if (body?.type !== 'blob.upload-completed' && !isAuthorized(request)) {
       return new Response(
         JSON.stringify({ error: 'Invalid or missing access token' }),
@@ -23,18 +27,31 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const jsonResponse = await handleUpload({
+    const jsonResponse = await handleUploadPresigned({
       body,
       request,
-      onBeforeGenerateToken: async (pathname) => {
+      getSignedToken: async (pathname) => {
         if (!pathname.toLowerCase().endsWith('.pdf')) {
           throw new Error('Uploaded file must be a PDF document');
         }
-        return {
+        const maxBytes = maxPdfMb * 1024 * 1024;
+        const validUntil = Date.now() + 10 * 60 * 1000;
+        const token = await issueSignedToken({
+          pathname,
+          operations: ['put'],
           allowedContentTypes: ['application/pdf'],
-          maximumSizeInBytes: maxPdfMb * 1024 * 1024,
-          addRandomSuffix: true,
-          tokenPayload: JSON.stringify({ maxPdfMb }),
+          maximumSizeInBytes: maxBytes,
+          validUntil,
+        });
+        return {
+          token,
+          urlOptions: {
+            allowedContentTypes: ['application/pdf'],
+            maximumSizeInBytes: maxBytes,
+            addRandomSuffix: true,
+            validUntil,
+            tokenPayload: JSON.stringify({ maxPdfMb }),
+          },
         };
       },
       onUploadCompleted: async ({ blob }) => {
