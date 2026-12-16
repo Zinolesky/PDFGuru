@@ -224,8 +224,8 @@ async def _upload_private_blob(pathname: str, data_bytes: bytes) -> Dict[str, st
     headers: Dict[str, str] = {
         "Authorization": f"Bearer {bearer_token}",
         "x-api-version": "13",
-        "x-access": "private",
-        "content-type": "application/pdf",
+        "x-vercel-blob-access": "private",
+        "x-content-type": "application/pdf",
         "x-add-random-suffix": "1",
     }
     if store_id:
@@ -237,9 +237,13 @@ async def _upload_private_blob(pathname: str, data_bytes: bytes) -> Dict[str, st
             headers=headers,
         )
     if resp.status_code not in (200, 201):
+        err_preview = resp.text[:200].strip()
+        detail_msg = f"Failed to store generated PDF in Blob storage (HTTP {resp.status_code})"
+        if err_preview:
+            detail_msg = f"{detail_msg}: {err_preview}"
         raise HTTPException(
             status_code=502,
-            detail=f"Failed to store generated PDF in Blob storage (HTTP {resp.status_code})",
+            detail=detail_msg,
         )
     return resp.json()
 
