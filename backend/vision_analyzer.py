@@ -2,6 +2,7 @@ import base64
 import io
 import os
 import re
+import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Literal, Optional, Tuple
@@ -21,9 +22,9 @@ DEFAULT_VISION_MODEL = (
     or "gemini-3.5-flash-lite"
 )
 IS_VERCEL = os.getenv("VERCEL") == "1"
-MAX_VISION_PAGES = int(os.getenv("MAX_VISION_PAGES", "4" if IS_VERCEL else "20"))
-GEMINI_VISION_TIMEOUT_MS = int(os.getenv("GEMINI_VISION_TIMEOUT_MS", "22000" if IS_VERCEL else "45000"))
-VISION_TOTAL_BUDGET_S = float(os.getenv("VISION_TOTAL_BUDGET_S", "42.0" if IS_VERCEL else "110.0"))
+MAX_VISION_PAGES = int(os.getenv("MAX_VISION_PAGES", "10" if IS_VERCEL else "20"))
+GEMINI_VISION_TIMEOUT_MS = int(os.getenv("GEMINI_VISION_TIMEOUT_MS", "30000" if IS_VERCEL else "45000"))
+VISION_TOTAL_BUDGET_S = float(os.getenv("VISION_TOTAL_BUDGET_S", "90.0" if IS_VERCEL else "110.0"))
 
 OPTION_SUFFIX_RE = re.compile(
     r"_(?:yes|no|none|n_a|na|true|false|ongoing|completed|exempted|male|female|other)$"
@@ -97,6 +98,7 @@ class PageVisionAnalysis(BaseModel):
 VISION_SYSTEM_PROMPT = """You are a precision universal PDF form-layout analyst.
 Your job is to inspect a page from ANY PDF document (applications, contracts, medical intake, tax forms, HR onboarding, invoices, surveys, visas, consent forms, resumes, reports, scanned paperwork) and distinguish:
 1. Pure read-only informational prose, headings, instructions, and logos -> IGNORE these for `fields`, though you may summarize already-printed facts in `extracted_key_values`.
+   NEVER extract Frequently Asked Questions (FAQ) items whose answers are already printed on the page as fillable fields — record printed Q&A pairs in `extracted_key_values` instead.
    IMPORTANT EXCEPTION FOR AGREEMENTS, UNDERTAKINGS & LEGAL DECLARATIONS: Clauses under headings like "Agreement", "Undertaking", "Declaration", "Attestation", "Consent", or "Warranty" very often contain inline fill-in-the-blank leaders — dotted lines (`..............`), dashed lines (`--------`), underscores (`________`), or gaps inside sentences (e.g. `I/we ................ a subscriber to ...`, `I, __________, hereby declare...`, `Dated this ____ day of ______ 20__`, `Witnessed by ..............`). NEVER skip these blanks under rule 1. Extract EVERY such inline blank as `type="text"` with `answer_box` strictly over the dotted/underlined leader (not over `I/we` or surrounding words), a clear human-readable `label` (e.g. `"Subscriber / Declarant Full Name"`, `"Agreement Day"` — NEVER bare `"I/we"`), and a contextual `question_text` quoting the surrounding clause.
 2. Actual QUESTIONS / PROMPTS that expect a user to fill in an answer, tick a checkbox/radio (including `(  )` or `[  ]` blanks), attach a photo/stamp, or sign -> EXTRACT every single one.
 
@@ -126,6 +128,55 @@ def get_vision_model_name() -> str:
         os.getenv("GEMINI_VISION_MODEL", "").strip()
         or os.getenv("GEMINI_MODEL", "").strip()
         or "gemini-3.5-flash-lite"
+    )
+
+
+def get_vision_fast_model_name() -> str:
+    return os.getenv("GEMINI_VISION_FAST_MODEL", "").strip() or "gemini-3.5-flash-lite"
+
+
+def get_vision_strong_model_name() -> str:
+    return (
+        os.getenv("GEMINI_VISION_STRONG_MODEL", "").strip()
+        or os.getenv("GEMINI_VISION_MODEL", "").strip()
+        or "gemini-4-hydrogen"
+    )
+
+
+def get_vision_routing_mode() -> str:
+    mode = (os.getenv("GEMINI_VISION_ROUTING", "orchestrated").strip().lower() or "orchestrated")
+    return mode if mode in ("orchestrated", "single") else "orchestrated"
+
+
+_LEGAL_BLANK_HEADING_RE = re.compile(r"\b(?:agreement|undertaking|declaration|attestation)\b", re.IGNORECASE)
+_INLINE_LEADER_RE = re.compile(r"_{4,}|\.{5,}")
+_FAQ_LINE_RE = re.compile(r"(?im)^\s*q\d*\s*[:\.]")
+
+
+def _select_initial_vision_model(page_scrape: Dict[str, Any], prefer_strong: bool = False) -> str:
+    """Layer 2 difficulty router: routes hard/scanned/dense pages to strong model and routine pages to fast model."""
+    if get_vision_routing_mode() != "orchestrated":
+        return get_vision_model_name()
+    if prefer_strong:
+        return get_vision_strong_model_name()
+
+    geom = page_scrape.get("geometry", {}) or {}
+    full_text = page_scrape.get("full_text") or ""
+    if (
+        page_scrape.get("page_type") == "scanned_image"
+        or len(geom.get("checkbox_candidates", [])) >= 8
+        or len(geom.get("table_cells", [])) >= 10
+        or (_LEGAL_BLANK_HEADING_RE.search(full_text) and _INLINE_LEADER_RE.search(full_text))
+    ):
+        return get_vision_strong_model_name()
+    return get_vision_fast_model_name()
+
+
+def _is_rate_limit_or_timeout_error(exc_or_msg: Any) -> bool:
+    txt = str(exc_or_msg or "").lower()
+    return any(
+        tok in txt
+        for tok in ("429", "resource_exhausted", "quota", "rate limit", "timeout", "timed out", "deadline")
     )
 
 
@@ -977,17 +1028,100 @@ def _analyze_single_page_vision(
     return page_num, results, page_summary, kv_list, scanned_text, None
 
 
+def _avg_field_confidence(fields: List[Dict[str, Any]]) -> float:
+    if not fields:
+        return 0.0
+    return sum(float(f.get("confidence") or 0.0) for f in fields) / len(fields)
+
+
+def _should_escalate_to_strong(
+    page_fields: List[Dict[str, Any]],
+    page_scrape: Dict[str, Any],
+) -> bool:
+    if page_fields:
+        return _avg_field_confidence(page_fields) < 0.78
+    geom = page_scrape.get("geometry", {}) or {}
+    blank_count = (
+        len(geom.get("underlines", []))
+        + len(geom.get("text_boxes", []))
+        + len(geom.get("checkbox_candidates", []))
+    )
+    if blank_count < 4:
+        return False
+    faq_lines = len(_FAQ_LINE_RE.findall(page_scrape.get("full_text") or ""))
+    return faq_lines < 2
+
+
+def _analyze_single_page_vision_with_orchestration(
+    client: Any,
+    png_bytes: bytes,
+    page_scrape: Dict[str, Any],
+    started_at: float,
+    prefer_strong: bool = False,
+) -> Tuple[int, List[Dict[str, Any]], Optional[str], List[Dict[str, str]], Optional[str], Optional[str], str]:
+    """
+    Runs Layer 2 + Layer 3 Vision orchestration for one page:
+      - Selects initial model by page difficulty
+      - Falls back from strong -> fast on 429 / timeout errors
+      - Escalates from fast -> strong when confidence < 0.78 or obvious blanks were missed
+    """
+    page_num = page_scrape["page_number"]
+    routing = get_vision_routing_mode()
+    fast_model = get_vision_fast_model_name()
+    strong_model = get_vision_strong_model_name()
+    initial_model = _select_initial_vision_model(page_scrape, prefer_strong=prefer_strong)
+    used_model = initial_model
+
+    def _safe_call(m_name: str):
+        try:
+            return _analyze_single_page_vision(client, m_name, png_bytes, page_scrape)
+        except Exception as exc:
+            return page_num, [], None, [], None, str(exc)
+
+    res = _safe_call(initial_model)
+    pnum, page_fields, summary, kvs, ocr_txt, page_err = res
+
+    # Layer 3a: Quota/rate-limit or timeout fallback from strong -> fast
+    if page_err and initial_model == strong_model and strong_model != fast_model:
+        if _is_rate_limit_or_timeout_error(page_err):
+            fb_res = _safe_call(fast_model)
+            if not fb_res[5]:
+                pnum, page_fields, summary, kvs, ocr_txt, page_err = fb_res
+                used_model = fast_model
+
+    # Layer 3b: Confidence / missed-blank escalation from fast -> strong
+    if (
+        not page_err
+        and routing == "orchestrated"
+        and initial_model == fast_model
+        and fast_model != strong_model
+        and (VISION_TOTAL_BUDGET_S - (time.monotonic() - started_at)) >= 14.0
+        and _should_escalate_to_strong(page_fields, page_scrape)
+    ):
+        esc_res = _safe_call(strong_model)
+        if not esc_res[5]:
+            esc_fields = esc_res[1]
+            if (not page_fields and esc_fields) or (
+                esc_fields and _avg_field_confidence(esc_fields) >= _avg_field_confidence(page_fields)
+            ):
+                pnum, page_fields, summary, kvs, ocr_txt, page_err = esc_res
+                used_model = strong_model
+
+    return pnum, page_fields, summary, kvs, ocr_txt, page_err, used_model
+
+
 def analyze_pages_with_vision(
     pdf_path: str,
     candidate_pages: List[Dict[str, Any]],
+    prefer_strong: bool = False,
 ) -> Dict[str, Any]:
     """
     Runs concurrent Gemini Vision + Geometry-Snapping analysis across candidate PDF pages.
     Returns a dict containing detected mappings, inspected_pages (including pages confirmed
-    read-only), page_summaries, page_key_values, page_ocr_text, warning, and model_used.
+    read-only), page_summaries, page_key_values, page_ocr_text, warning, model_used, and models_by_page.
     """
     api_key = get_gemini_api_key()
-    model_name = get_vision_model_name()
+    default_model = get_vision_model_name()
     if not api_key or not candidate_pages:
         return {
             "mappings": [],
@@ -996,7 +1130,8 @@ def analyze_pages_with_vision(
             "page_key_values": {},
             "page_ocr_text": {},
             "warning": None,
-            "model_used": model_name,
+            "model_used": default_model,
+            "models_by_page": {},
         }
 
     pages_to_run = candidate_pages[:MAX_VISION_PAGES]
@@ -1023,29 +1158,39 @@ def analyze_pages_with_vision(
     finally:
         doc.close()
 
+    started_at = time.monotonic()
     client = genai.Client(api_key=api_key, http_options={"timeout": GEMINI_VISION_TIMEOUT_MS})
     by_page: Dict[int, List[Dict[str, Any]]] = {}
     inspected_pages: set[int] = set()
     page_summaries: Dict[int, str] = {}
     page_key_values: Dict[int, List[Dict[str, str]]] = {}
     page_ocr_text: Dict[int, str] = {}
+    models_by_page: Dict[int, str] = {}
     errors: List[str] = []
 
     pool = ThreadPoolExecutor(max_workers=min(4, max(1, len(rendered_inputs))))
     futures = {
-        pool.submit(_analyze_single_page_vision, client, model_name, png, ps): ps["page_number"]
+        pool.submit(
+            _analyze_single_page_vision_with_orchestration,
+            client,
+            png,
+            ps,
+            started_at,
+            prefer_strong,
+        ): ps["page_number"]
         for png, ps in rendered_inputs
     }
     try:
         for fut in as_completed(futures, timeout=VISION_TOTAL_BUDGET_S):
             pnum = futures[fut]
             try:
-                page_num, page_fields, summary, kvs, ocr_txt, page_err = fut.result()
+                page_num, page_fields, summary, kvs, ocr_txt, page_err, used_model = fut.result()
                 if page_err:
                     errors.append(f"Page {page_num}: {page_err}")
                 else:
                     inspected_pages.add(page_num)
                     by_page[page_num] = page_fields
+                    models_by_page[page_num] = used_model
                     if summary:
                         page_summaries[page_num] = summary
                     if kvs:
@@ -1072,6 +1217,9 @@ def analyze_pages_with_vision(
             else f"Vision notice: {err_summary}"
         )
 
+    distinct_models = sorted(set(models_by_page.values()))
+    model_used_label = ", ".join(distinct_models) if distinct_models else default_model
+
     return {
         "mappings": ordered_mappings,
         "inspected_pages": inspected_pages,
@@ -1079,5 +1227,6 @@ def analyze_pages_with_vision(
         "page_key_values": page_key_values,
         "page_ocr_text": page_ocr_text,
         "warning": warning,
-        "model_used": model_name,
+        "model_used": model_used_label,
+        "models_by_page": models_by_page,
     }

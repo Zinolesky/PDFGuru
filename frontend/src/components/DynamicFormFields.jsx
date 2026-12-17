@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Sliders } from 'lucide-react';
+import { Sliders, X } from 'lucide-react';
 import { CHECKBOX_FIELD_OPTIONS } from '../constants';
 
 const OPTION_CLUTTER_REGEX =
@@ -118,6 +118,7 @@ export default function DynamicFormFields({
   docSpec,
   formData,
   onFieldChange,
+  onRemoveField,
   onOpenMapper,
 }) {
   const groupedSections = useMemo(() => {
@@ -230,20 +231,33 @@ export default function DynamicFormFields({
                         : ''
                     }`}
                   >
-                    <label className="block text-xs font-semibold text-slate-800 mb-1.5 leading-snug">
-                      <span className="text-slate-400 font-bold mr-1.5">{qNum}.</span>
-                      <span>{mainQuestion}</span>
-                      {followupTag && (
-                        <span className="inline-flex items-center ml-2 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[11px] font-bold align-middle">
-                          Follow-up: {followupTag}
-                        </span>
+                    <div className="flex items-start justify-between gap-2 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-800 leading-snug">
+                        <span className="text-slate-400 font-bold mr-1.5">{qNum}.</span>
+                        <span>{mainQuestion}</span>
+                        {followupTag && (
+                          <span className="inline-flex items-center ml-2 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[11px] font-bold align-middle">
+                            Follow-up: {followupTag}
+                          </span>
+                        )}
+                        {pageBadge && (
+                          <span className="inline-flex items-center ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold align-middle">
+                            {pageBadge}
+                          </span>
+                        )}
+                      </label>
+                      {onRemoveField && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveField(field.field_key, mainQuestion)}
+                          data-testid={`remove-field-${field.field_key}`}
+                          title="Not a fillable field? Remove from list"
+                          className="p-0.5 rounded text-slate-300 hover:text-red-600 hover:bg-red-50 transition cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       )}
-                      {pageBadge && (
-                        <span className="inline-flex items-center ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold align-middle">
-                          {pageBadge}
-                        </span>
-                      )}
-                    </label>
+                    </div>
 
                     {isCheckbox ? (
                       <select

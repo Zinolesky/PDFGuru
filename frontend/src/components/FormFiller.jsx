@@ -14,6 +14,7 @@ import ScrapedDataView from './ScrapedDataView';
 import {
   SAMPLE_DEMO_VALUES,
   buildDocumentDictionarySpec,
+  formatDictionaryText,
   isSignatureLikeKey,
 } from '../constants';
 import { apiFetch, fetchBlobOrDirectResponse } from '../lib/apiClient';
@@ -94,6 +95,7 @@ export default function FormFiller({
   const [adjustMode, setAdjustMode] = useState(false);
   const [savingPositions, setSavingPositions] = useState(false);
   const [fallbackImageUrls, setFallbackImageUrls] = useState({});
+  const [removedUndo, setRemovedUndo] = useState(null);
 
   useEffect(() => {
     setDraftMappings(
@@ -163,6 +165,7 @@ export default function FormFiller({
     });
     setGeneratedPdfBlob(null);
     setParserInfo(null);
+    setRemovedUndo(null);
     setLeftTab((activeTemplate.mappings?.length || 0) === 0 ? 'scraped' : 'fill');
   }, [activeTemplate?.id]);
 
@@ -276,7 +279,7 @@ export default function FormFiller({
   const handleLoadDemo = async () => {
     // 1. Populate all fields on the active PDF with realistic sample values
     const nextData = {};
-    const sampleLines = (docSpec.nonImageFields || []).map((f) => {
+    (docSpec.nonImageFields || []).forEach((f) => {
       let demoVal = SAMPLE_DEMO_VALUES[f.field_key];
       if (!demoVal) {
         if (f.type === 'checkbox' && f.options?.length > 0) {
@@ -286,14 +289,12 @@ export default function FormFiller({
         }
       }
       nextData[f.field_key] = demoVal;
-      const keyLabel =
-        includeOptionHints && f.type === 'checkbox' && f.options?.length > 0
-          ? `${f.label} (${f.options.join(' / ')})`
-          : f.label;
-      return `${keyLabel}: ${demoVal}`;
     });
-    setFormData((prev) => ({ ...prev, ...nextData }));
-    setDictionaryText(sampleLines.join('\n'));
+    const mergedData = { ...formData, ...nextData };
+    setFormData(mergedData);
+    setDictionaryText(
+      formatDictionaryText(docSpec.nonImageFields || [], nextData, includeOptionHints)
+    );
 
     // 2. Load sample images into any image slots on this PDF
     const imgFields = docSpec.imageFields || [];
@@ -365,15 +366,7 @@ export default function FormFiller({
 
   const handleToggleOptionHints = (nextVal) => {
     setIncludeOptionHints(nextVal);
-    const lines = (docSpec.nonImageFields || []).map((f) => {
-      const currentVal = formData[f.field_key] || '';
-      const keyLabel =
-        nextVal && f.type === 'checkbox' && f.options?.length > 0
-          ? `${f.label} (${f.options.join(' / ')})`
-          : f.label;
-      return `${keyLabel}: ${currentVal}`;
-    });
-    setDictionaryText(lines.join('\n'));
+    setDictionaryText(formatDictionaryText(docSpec.nonImageFields || [], formData, nextVal));
   };
 
   const handleCopyBlankFormat = async () => {
@@ -584,33 +577,89 @@ export default function FormFiller({
     }
   };
 
+  const _serializeMappingsPayload = (mappingsList, overrideSource = null) =>
+    (mappingsList || []).map((m) => ({
+      type: m.type,
+      field_key: m.field_key,
+      label: m.label || null,
+      question_text: m.question_text || null,
+      section: m.section || null,
+      match_value: m.type === 'checkbox' ? m.match_value || 'Yes' : null,
+      x_pct: Number(m.x_pct),
+      y_pct: Number(m.y_pct),
+      width_pct: m.width_pct != null ? Number(m.width_pct) : null,
+      height_pct: m.height_pct != null ? Number(m.height_pct) : null,
+      qx_pct: m.qx_pct ?? null,
+      qy_pct: m.qy_pct ?? null,
+      qw_pct: m.qw_pct ?? null,
+      qh_pct: m.qh_pct ?? null,
+      page_number: m.page_number || 1,
+      font_size: m.font_size != null ? Number(m.font_size) : null,
+      align: m.align || 'left',
+      confidence: m.confidence ?? 1.0,
+      detection_source: overrideSource || m.detection_source || 'manual',
+      acroform_field_name: m.acroform_field_name || null,
+    }));
+
+  const handleRemoveField = async (fieldKey, fieldLabel = null) => {
+    if (!activeTemplate?.id || !fieldKey) return;
+    const prevMappings = activeTemplate.mappings ? activeTemplate.mappings.map((m) => ({ ...m })) : [];
+    const nextMappings = prevMappings.filter((m) => m.field_key !== fieldKey);
+    if (nextMappings.length === prevMappings.length) return;
+    try {
+      const res = await apiFetch(`/api/templates/${activeTemplate.id}/mappings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(_serializeMappingsPayload(nextMappings)),
+      });
+      if (!res.ok) throw new Error('Failed to remove field');
+      if (onTemplatesRefresh) {
+        await onTemplatesRefresh(activeTemplate.id);
+      }
+      setRemovedUndo({
+        templateId: activeTemplate.id,
+        mappings: prevMappings,
+        label: fieldLabel || fieldKey,
+      });
+      setStatusMessage({
+        type: 'info',
+        text: `Removed "${fieldLabel || fieldKey}" from fields.`,
+      });
+    } catch (err) {
+      setStatusMessage({ type: 'error', text: err.message });
+    }
+  };
+
+  const handleUndoRemoveField = async () => {
+    if (!removedUndo?.templateId || !removedUndo?.mappings) return;
+    const { templateId, mappings } = removedUndo;
+    try {
+      const res = await apiFetch(`/api/templates/${templateId}/mappings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(_serializeMappingsPayload(mappings)),
+      });
+      if (!res.ok) throw new Error('Failed to restore removed field');
+      setRemovedUndo(null);
+      if (onTemplatesRefresh) {
+        await onTemplatesRefresh(templateId);
+      }
+      setStatusMessage({
+        type: 'success',
+        text: 'Restored removed field.',
+      });
+    } catch (err) {
+      setStatusMessage({ type: 'error', text: err.message });
+    }
+  };
+
   const handleSavePositionsToTemplate = async () => {
     if (!activeTemplate?.id) return;
     setSavingPositions(true);
     setStatusMessage(null);
+    setRemovedUndo(null);
     try {
-      const payload = draftMappings.map((m) => ({
-        type: m.type,
-        field_key: m.field_key,
-        label: m.label || null,
-        question_text: m.question_text || null,
-        section: m.section || null,
-        match_value: m.type === 'checkbox' ? m.match_value || 'Yes' : null,
-        x_pct: Number(m.x_pct),
-        y_pct: Number(m.y_pct),
-        width_pct: m.width_pct != null ? Number(m.width_pct) : null,
-        height_pct: m.height_pct != null ? Number(m.height_pct) : null,
-        qx_pct: m.qx_pct ?? null,
-        qy_pct: m.qy_pct ?? null,
-        qw_pct: m.qw_pct ?? null,
-        qh_pct: m.qh_pct ?? null,
-        page_number: m.page_number || 1,
-        font_size: m.font_size != null ? Number(m.font_size) : null,
-        align: m.align || 'left',
-        confidence: m.confidence ?? 1.0,
-        detection_source: 'manual',
-        acroform_field_name: m.acroform_field_name || null,
-      }));
+      const payload = _serializeMappingsPayload(draftMappings, 'manual');
       const res = await fetch(`/api/templates/${activeTemplate.id}/mappings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -734,13 +783,28 @@ export default function FormFiller({
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{statusMessage.text}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setStatusMessage(null)}
-            className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {statusMessage.type === 'info' && removedUndo?.templateId === activeTemplate?.id && (
+              <button
+                type="button"
+                onClick={handleUndoRemoveField}
+                data-testid="undo-remove-field-btn"
+                className="px-2 py-0.5 rounded-lg bg-amber-200/80 hover:bg-amber-300 text-amber-950 font-bold text-[11px] cursor-pointer transition"
+              >
+                Undo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setStatusMessage(null);
+                setRemovedUndo(null);
+              }}
+              className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -805,6 +869,7 @@ export default function FormFiller({
                   docSpec={docSpec}
                   formData={formData}
                   onFieldChange={handleFieldChange}
+                  onRemoveField={handleRemoveField}
                   onOpenMapper={onOpenMapper}
                 />
                 <MediaStudio

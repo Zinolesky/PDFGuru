@@ -189,6 +189,44 @@ export function slugifyLabel(label) {
   );
 }
 
+export function formatDictionaryText(
+  nonImageFields = [],
+  valuesMap = {},
+  includeOptionHints = false
+) {
+  const fields = Array.isArray(nonImageFields) ? nonImageFields : [];
+  if (fields.length === 0) return '';
+
+  const distinctSections = new Set(
+    fields.map((f) => String(f.section || '').trim()).filter(Boolean)
+  );
+  const useSectionHeaders = distinctSections.size >= 2;
+
+  const lines = [];
+  let currentSec = null;
+
+  fields.forEach((f) => {
+    if (useSectionHeaders) {
+      const secTitle = String(f.section || 'Document Fields').trim();
+      if (secTitle !== currentSec) {
+        if (lines.length > 0) {
+          lines.push('');
+        }
+        lines.push(`[${secTitle}]`);
+        currentSec = secTitle;
+      }
+    }
+    const val = valuesMap[f.field_key] ?? '';
+    const keyLabel =
+      includeOptionHints && f.type === 'checkbox' && f.options?.length > 0
+        ? `${f.label} (${f.options.join(' / ')})`
+        : f.label;
+    lines.push(`${keyLabel}: ${val}`);
+  });
+
+  return lines.join('\n');
+}
+
 export function buildDocumentDictionarySpec(template) {
   if (!template || !template.mappings) {
     return {
@@ -289,18 +327,11 @@ export function buildDocumentDictionarySpec(template) {
   const nonImageFields = allFields.filter((f) => f.type !== 'image');
   const imageFields = allFields.filter((f) => f.type === 'image');
 
-  const blankLines = nonImageFields.map((f) => `${f.label}: `);
-  const guidedLines = nonImageFields.map((f) =>
-    f.type === 'checkbox' && f.options.length > 0
-      ? `${f.label} (${f.options.join(' / ')}): `
-      : `${f.label}: `
-  );
-
   return {
     fields: [...nonImageFields, ...imageFields],
     nonImageFields,
     imageFields,
-    blankDictionaryText: blankLines.join('\n'),
-    guidedDictionaryText: guidedLines.join('\n'),
+    blankDictionaryText: formatDictionaryText(nonImageFields, {}, false),
+    guidedDictionaryText: formatDictionaryText(nonImageFields, {}, true),
   };
 }

@@ -1481,14 +1481,262 @@ def _analyze_page_geometry_offline(page_scrape: Dict[str, Any]) -> List[Dict[str
     return mappings
 
 
+_SHORT_SECTION_STOPWORDS = {
+    "section",
+    "part",
+    "details",
+    "detail",
+    "information",
+    "info",
+    "current",
+    "form",
+    "page",
+    "the",
+    "and",
+    "for",
+    "a",
+    "an",
+}
+_IDENTITY_SHARED_KEYS = {"full_name", "first_name", "last_name", "surname", "other_names"}
+
+
+def _short_section_tag(section_name: Optional[str]) -> Tuple[str, str]:
+    """Returns `(slug_prefix, display_tag)` from a section heading."""
+    raw = re.sub(r"^(?:section|part)\s*[a-z0-9]+[\s:\-\.]*", "", (section_name or "").strip(), flags=re.IGNORECASE)
+    raw = re.sub(r"\s+", " ", raw).strip(" :.-")
+    if not raw:
+        return "", ""
+    words = [w for w in re.findall(r"[A-Za-z0-9]+", raw) if w.lower() not in _SHORT_SECTION_STOPWORDS]
+    if not words:
+        words = re.findall(r"[A-Za-z0-9]+", raw)
+    if len(words) >= 3 and words[1].lower() in ("of", "to", "in"):
+        picked = words[:3]
+    else:
+        picked = words[:2]
+    slug = "_".join(w.lower() for w in picked).strip("_")[:20].rstrip("_")
+    display = " ".join(w.capitalize() if w.isupper() and len(w) > 3 else w for w in picked)
+    if display and display[0].islower():
+        display = display[0].upper() + display[1:]
+    return slug, display[:28].strip()
+
+
 def _deduplicate_field_keys_if_distinct_questions(mappings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
-    If two distinct questions accidentally slugify to the same field_key (e.g. two different
-    'Date:' prompts in different sections like 'Start Date' vs 'End Date'), keep identical
-    questions sharing one key (like repeated Full Name / Signature), while keeping
-    checkbox options sharing their group key.
+    Disambiguates field_keys when non-image fields share the same key across different
+    sections (e.g. Personal Details -> Address vs Employment Details -> Address) or represent
+    clearly distinct questions, while keeping checkbox options in the same section grouped together.
     """
+    if not mappings:
+        return mappings
+
+    first_section_by_key: Dict[str, str] = {}
+    first_question_by_key: Dict[str, str] = {}
+    used_non_cb_keys: set[str] = set()
+    used_cb_groups: Dict[str, Tuple[str, str]] = {}
+    renamed_cb_groups: Dict[Tuple[str, str], Tuple[str, str]] = {}
+
+    for m in mappings:
+        m_type = m.get("type") or "text"
+        fk = m.get("field_key") or "field"
+        sec = (m.get("section") or "").strip()
+        sec_norm = re.sub(r"[^a-z0-9]+", "_", sec.lower()).strip("_")
+        q_norm = re.sub(r"[^a-z0-9]+", " ", (m.get("question_text") or m.get("label") or "").lower()).strip()
+
+        if m_type == "image":
+            continue
+
+        if m_type == "checkbox":
+            grp = (sec_norm, fk)
+            if grp in renamed_cb_groups:
+                new_fk, new_lbl = renamed_cb_groups[grp]
+                m["field_key"] = new_fk
+                if new_lbl:
+                    m["label"] = new_lbl
+                continue
+
+            if fk not in first_section_by_key:
+                first_section_by_key[fk] = sec_norm
+                first_question_by_key[fk] = q_norm
+                used_cb_groups[fk] = grp
+            elif used_cb_groups.get(fk) != grp and sec_norm and sec_norm != first_section_by_key[fk]:
+                sec_slug, sec_disp = _short_section_tag(sec)
+                base_fk = f"{sec_slug}_{fk}" if sec_slug and not fk.startswith(sec_slug + "_") else fk
+                base_fk = base_fk[:48].rstrip("_") or fk
+                cand = base_fk
+                idx = 2
+                while cand in used_non_cb_keys or (cand in used_cb_groups and used_cb_groups[cand] != grp):
+                    suffix = f"_{idx}"
+                    cand = f"{base_fk[: 48 - len(suffix)].rstrip('_')}{suffix}"
+                    idx += 1
+                orig_lbl = (m.get("label") or humanize_key(fk)).strip()
+                new_lbl = f"{orig_lbl} ({sec_disp})" if sec_disp and sec_disp.lower() not in orig_lbl.lower() else orig_lbl
+                m["field_key"] = cand
+                m["label"] = new_lbl
+                used_cb_groups[cand] = grp
+                renamed_cb_groups[grp] = (cand, new_lbl)
+            continue
+
+        # Non-checkbox text/multiline fields
+        if fk not in first_section_by_key:
+            first_section_by_key[fk] = sec_norm
+            first_question_by_key[fk] = q_norm
+            used_non_cb_keys.add(fk)
+            continue
+
+        diff_section = bool(sec_norm and sec_norm != first_section_by_key[fk])
+        first_q = first_question_by_key.get(fk, "")
+        q_tokens = set(q_norm.split())
+        first_tokens = set(first_q.split())
+        union_len = len(q_tokens | first_tokens)
+        jaccard = (len(q_tokens & first_tokens) / union_len) if union_len else 1.0
+        diff_question = (
+            fk not in _IDENTITY_SHARED_KEYS
+            and bool(q_tokens and first_tokens)
+            and jaccard < 0.45
+            and q_norm not in first_q
+            and first_q not in q_norm
+        )
+
+        if not diff_section and not diff_question:
+            continue
+
+        sec_slug, sec_disp = _short_section_tag(sec)
+        if diff_section and sec_slug:
+            base_fk = f"{sec_slug}_{fk}" if not fk.startswith(sec_slug + "_") else fk
+        else:
+            q_slug = "_".join(re.findall(r"[a-z0-9]+", q_norm)[:3])
+            base_fk = f"{fk}_{q_slug}" if q_slug and q_slug not in fk else fk
+        base_fk = base_fk[:48].rstrip("_") or fk
+
+        cand = base_fk
+        idx = 2
+        while cand in used_non_cb_keys or cand in used_cb_groups:
+            suffix = f"_{idx}"
+            cand = f"{base_fk[: 48 - len(suffix)].rstrip('_')}{suffix}"
+            idx += 1
+
+        orig_lbl = (m.get("label") or humanize_key(fk)).strip()
+        if diff_section and sec_disp and sec_disp.lower() not in orig_lbl.lower():
+            m["label"] = f"{orig_lbl} ({sec_disp})"
+        m["field_key"] = cand
+        used_non_cb_keys.add(cand)
+
     return mappings
+
+
+_OCCUPIED_PLACEHOLDER_RE = re.compile(r"[\s_\.\-\(\)\[\]☐□₦$£€¥/]+")
+_FAQ_TITLE_RE = re.compile(r"\b(?:frequently\s+asked\s+questions|f\.?a\.?q\.?s?)\b", re.IGNORECASE)
+
+
+def _score_page_fillability(page_scrape: Dict[str, Any]) -> Tuple[int, float, int]:
+    """Scores candidate pages so real form/scanned pages precede read-only FAQ/info pages."""
+    is_scanned = 0 if page_scrape.get("page_type") == "scanned_image" else 1
+    geom = page_scrape.get("geometry", {}) or {}
+    full_text = page_scrape.get("full_text") or ""
+    has_sig_or_photo = bool(SIGNATURE_KEYWORDS.search(full_text) or PHOTO_KEYWORDS.search(full_text))
+
+    blank_signals = (
+        len(geom.get("underlines", []))
+        + len(geom.get("text_boxes", []))
+        + len(geom.get("checkbox_candidates", []))
+        + min(12, len(geom.get("table_cells", [])))
+        + (3 if has_sig_or_photo else 0)
+    )
+    faq_count = int(page_scrape.get("faq_count") or 0)
+    faq_penalty = 8 * faq_count + (6 if _FAQ_TITLE_RE.search(full_text) else 0)
+    score = blank_signals - faq_penalty
+    return (is_scanned, -float(score), int(page_scrape.get("page_number") or 1))
+
+
+def _filter_occupied_and_nonfillable_mappings(
+    page_mappings: List[Dict[str, Any]],
+    page_scrape: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """
+    Rejects false-positive text/multiline detections whose answer_box already contains
+    printed non-placeholder text (e.g. FAQ answers, payment terms) or matches an extracted FAQ.
+    """
+    if not page_mappings or page_scrape.get("page_type") == "scanned_image":
+        return page_mappings
+    lines = page_scrape.get("lines") or []
+    if not lines:
+        return page_mappings
+
+    faq_norms: List[str] = []
+    for kv in page_scrape.get("key_values") or []:
+        k_txt = str(kv.get("key") or "").strip()
+        v_txt = str(kv.get("value") or "").strip()
+        if k_txt.lower().startswith("q:") and len(v_txt) >= 15:
+            q_clean = re.sub(r"^q\s*[:\.]\s*", "", k_txt, flags=re.IGNORECASE)
+            q_norm = re.sub(r"[^a-z0-9]+", " ", q_clean.lower()).strip()
+            if len(q_norm) >= 12:
+                faq_norms.append(q_norm)
+
+    kept: List[Dict[str, Any]] = []
+    for m in page_mappings:
+        m_type = m.get("type") or "text"
+        src = m.get("detection_source") or ""
+        if m_type not in ("text", "multiline") or src in ("acroform", "manual"):
+            kept.append(m)
+            continue
+
+        # 1. FAQ question match guard
+        if faq_norms:
+            cand_q = re.sub(r"^q(?:uestion)?\s*\d*\s*[:\.\)]\s*", "", str(m.get("question_text") or m.get("label") or ""), flags=re.IGNORECASE)
+            cand_norm = re.sub(r"[^a-z0-9]+", " ", cand_q.lower()).strip()
+            if cand_norm and any(cand_norm == fq or cand_norm in fq or fq in cand_norm for fq in faq_norms):
+                continue
+
+        # 2. Printed-text overlap guard inside answer_box
+        ax0 = float(m.get("x_pct") or 0.0)
+        ay0 = float(m.get("y_pct") or 0.0)
+        aw = float(m.get("width_pct") or 0.0)
+        ah = float(m.get("height_pct") or 0.0)
+        if aw <= 0.01 or ah <= 0.005:
+            kept.append(m)
+            continue
+        ax1 = ax0 + aw
+        ay1 = ay0 + ah
+
+        total_alnum = 0
+        covered_w = 0.0
+        for ln in lines:
+            raw_txt = (ln.get("text") or "").strip()
+            if not raw_txt:
+                continue
+            lx0 = float(ln.get("x_pct") or 0.0)
+            ly0 = float(ln.get("y_pct") or 0.0)
+            lw = float(ln.get("w_pct") or 0.0)
+            lh = float(ln.get("h_pct") or 0.0)
+            if lw <= 0.002 or lh <= 0.002:
+                continue
+            lx1 = lx0 + lw
+            ly1 = ly0 + lh
+
+            v_ov = min(ay1, ly1) - max(ay0, ly0)
+            if v_ov <= 0.30 * min(ah, lh):
+                continue
+            h_ov = min(ax1, lx1) - max(ax0, lx0)
+            if h_ov <= 0.01:
+                continue
+
+            t0 = max(0.0, (ax0 - lx0) / lw)
+            t1 = min(1.0, (ax1 - lx0) / lw)
+            sub_txt = raw_txt[int(len(raw_txt) * t0) : int(round(len(raw_txt) * t1))].strip()
+            if not sub_txt:
+                continue
+            cleaned_sub = _OCCUPIED_PLACEHOLDER_RE.sub("", sub_txt)
+            alnum_cnt = sum(1 for ch in cleaned_sub if ch.isalnum())
+            if alnum_cnt == 0:
+                continue
+            total_alnum += alnum_cnt
+            covered_w += h_ov * (len(cleaned_sub) / max(1, len(sub_txt)))
+
+        if total_alnum >= 12 and (covered_w / aw) >= 0.30:
+            continue
+
+        kept.append(m)
+    return kept
 
 
 def _enrich_field_questions_and_followups(
@@ -1887,18 +2135,21 @@ def analyze_pdf_document(pdf_path: str, use_vision: bool = True) -> Dict[str, An
             if pt == "scanned_image":
                 scanned_pages_count += 1
             # Queue digital_flat, scanned_image, and prose pages with signature cues for Vision
+            # Skip pure FAQ/info prose pages when they have no signature/photo cues
             has_sig_cue = bool(SIGNATURE_KEYWORDS.search(p.get("full_text", "")))
+            if pt == "prose" and int(p.get("faq_count") or 0) >= 2 and not has_sig_cue:
+                continue
             if pt in ("digital_flat", "scanned_image") or has_sig_cue:
                 vision_candidate_pages.append(p)
 
-    # Prioritize scanned_image pages first for Vision (since digital_flat pages have the Stage 4 vector engine fallback)
-    vision_candidate_pages.sort(
-        key=lambda pg: (0 if pg["page_type"] == "scanned_image" else 1, pg["page_number"])
-    )
+    # Prioritize scanned_image pages and real fillable forms ahead of FAQ/prose pages
+    vision_candidate_pages.sort(key=_score_page_fillability)
 
     has_vision_key = bool(use_vision and get_gemini_api_key())
     vision_model_used: Optional[str] = None
     vision_inspected_pages: set[int] = set()
+
+    vision_models_by_page: Dict[int, str] = {}
 
     if vision_candidate_pages and has_vision_key:
         vision_res = analyze_pages_with_vision(pdf_path, vision_candidate_pages)
@@ -1906,6 +2157,7 @@ def analyze_pdf_document(pdf_path: str, use_vision: bool = True) -> Dict[str, An
         vision_inspected_pages = vision_res["inspected_pages"]
         vision_warn = vision_res["warning"]
         vision_model_used = vision_res["model_used"]
+        vision_models_by_page = vision_res.get("models_by_page") or {}
 
         page_summaries = vision_res["page_summaries"]
         page_key_values = vision_res["page_key_values"]
@@ -1945,10 +2197,11 @@ def analyze_pdf_document(pdf_path: str, use_vision: bool = True) -> Dict[str, An
             for vpnum, vlist in sorted(by_vpage.items()):
                 ps = page_by_num.get(vpnum)
                 if ps is not None:
+                    enriched_page = _enrich_field_questions_and_followups(
+                        vlist, ps, allow_followup_recovery=True
+                    )
                     enriched_vision.extend(
-                        _enrich_field_questions_and_followups(
-                            vlist, ps, allow_followup_recovery=True
-                        )
+                        _filter_occupied_and_nonfillable_mappings(enriched_page, ps)
                     )
                 else:
                     enriched_vision.extend(vlist)
@@ -1971,6 +2224,8 @@ def analyze_pdf_document(pdf_path: str, use_vision: bool = True) -> Dict[str, An
             geom_fields = _enrich_field_questions_and_followups(
                 geom_fields, p, allow_followup_recovery=False
             )
+            geom_fields = _filter_occupied_and_nonfillable_mappings(geom_fields, p)
+        if geom_fields:
             all_mappings.extend(geom_fields)
             methods_used.add("geometry")
 
@@ -2013,6 +2268,7 @@ def analyze_pdf_document(pdf_path: str, use_vision: bool = True) -> Dict[str, An
     analysis_summary = {
         "analysis_method": analysis_method,
         "vision_model": vision_model_used if vision_inspected_pages else None,
+        "vision_models_by_page": vision_models_by_page if vision_inspected_pages else {},
         "page_count": scrape["page_count"],
         "page_type_counts": scrape["page_type_counts"],
         "ocr_available": scrape["ocr_available"],
@@ -2118,7 +2374,25 @@ def build_dictionary_format_from_mappings(
     blank_lines: List[str] = []
     guided_lines: List[str] = []
 
+    distinct_sections = {
+        (f.section or "Document Fields").strip()
+        for f in text_and_cb
+        if (f.section or "").strip()
+    }
+    use_section_headers = len(distinct_sections) >= 2
+
+    current_sec: Optional[str] = None
     for f in text_and_cb:
+        if use_section_headers:
+            sec_title = (f.section or "Document Fields").strip()
+            if sec_title != current_sec:
+                if blank_lines:
+                    blank_lines.append("")
+                    guided_lines.append("")
+                blank_lines.append(f"[{sec_title}]")
+                guided_lines.append(f"[{sec_title}]")
+                current_sec = sec_title
+
         blank_lines.append(f"{f.label}: ")
         if f.type == "checkbox" and f.options:
             opts_str = " / ".join(f.options)

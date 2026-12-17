@@ -204,9 +204,16 @@ export default function ScrapedDataView({ activeTemplate, onOpenMapper }) {
                     <span className="text-xs font-bold text-slate-900">
                       Page {pg.page_number}
                     </span>
-                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">
-                      {friendlyType}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {(pg.faq_count || 0) > 0 && (
+                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700">
+                          FAQ &amp; Info
+                        </span>
+                      )}
+                      <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">
+                        {friendlyType}
+                      </span>
+                    </div>
                   </div>
                   {pg.page_summary && (
                     <p className="text-xs text-slate-600 leading-relaxed">{pg.page_summary}</p>
@@ -218,7 +225,9 @@ export default function ScrapedDataView({ activeTemplate, onOpenMapper }) {
                   <div className="space-y-2">
                     <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                       <ListTree className="w-3.5 h-3.5 text-indigo-600" />
-                      Extracted Key-Value Data
+                      {(pg.faq_count || 0) > 0
+                        ? 'Extracted FAQs & Key-Value Data'
+                        : 'Extracted Key-Value Data'}
                     </h4>
                     <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 overflow-hidden">
                       {kvs.map((kv, idx) => (

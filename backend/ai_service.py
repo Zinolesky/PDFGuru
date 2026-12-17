@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from dotenv import load_dotenv
 from google import genai
 from models import ParseTextResponse
@@ -139,6 +139,7 @@ def _parse_dictionary_and_labels(
     extracted: Dict[str, Any] = {}
 
     expected_lookup: Dict[str, str] = {}
+    section_lookup: Dict[Tuple[str, str], str] = {}
     options_by_key: Dict[str, List[str]] = {}
     allowed_keys: Optional[set[str]] = None
 
@@ -152,20 +153,49 @@ def _parse_dictionary_and_labels(
             if ef.get("options"):
                 options_by_key[fk] = [str(o) for o in ef["options"] if o]
 
-            for candidate in (fk, ef.get("label"), ef.get("question_text")):
+            sec_norm = _compact_token(ef.get("section") or "")
+            raw_lbl = str(ef.get("label") or "").strip()
+            lbl_no_parens = re.sub(r"\s*\([^\)]*\)\s*$", "", raw_lbl).strip()
+
+            for candidate in (fk, raw_lbl, lbl_no_parens, ef.get("question_text")):
                 if not candidate:
                     continue
                 c_low = str(candidate).strip().lower().rstrip(":?")
-                expected_lookup[c_low] = fk
                 comp = _compact_token(c_low)
+                if sec_norm:
+                    section_lookup[(sec_norm, c_low)] = fk
+                    if comp:
+                        section_lookup[(sec_norm, comp)] = fk
+                if candidate is lbl_no_parens and c_low in expected_lookup:
+                    continue
+                expected_lookup.setdefault(c_low, fk)
                 if comp:
-                    expected_lookup[comp] = fk
+                    expected_lookup.setdefault(comp, fk)
+
+            if sec_norm and lbl_no_parens:
+                syn_key, _ = normalize_label_to_key_and_label(lbl_no_parens)
+                if syn_key and syn_key != "custom_field":
+                    section_lookup.setdefault((sec_norm, syn_key), fk)
+                    section_lookup.setdefault((sec_norm, _compact_token(syn_key)), fk)
 
     last_matched_key: Optional[str] = None
+    current_section_norm: str = ""
 
     for raw_line in raw_text.splitlines():
         stripped = raw_line.replace("*", "").replace("`", "").strip()
         if not stripped:
+            last_matched_key = None
+            continue
+
+        # Detect [Section Header] or --- Section Header --- lines
+        sec_bracket_m = re.match(r"^\[([^\]]+)\]\s*:?\s*$", stripped)
+        sec_dash_m = re.match(r"^[-=]{2,}\s*([^-=]+?)\s*[-=]{2,}$", stripped)
+        if sec_bracket_m:
+            current_section_norm = _compact_token(sec_bracket_m.group(1))
+            last_matched_key = None
+            continue
+        if sec_dash_m:
+            current_section_norm = _compact_token(sec_dash_m.group(1))
             last_matched_key = None
             continue
 
@@ -188,15 +218,29 @@ def _parse_dictionary_and_labels(
             # Strip trailing parenthetical hints like "Gender (Male / Female)"
             key_no_parens = re.sub(r"\s*\([^\)]*\)\s*$", "", key_part).strip().rstrip("?")
             key_comp = _compact_token(key_no_parens)
+            key_full_comp = _compact_token(key_part)
+            norm_key, _ = normalize_label_to_key_and_label(key_no_parens)
 
-            matched_key = (
-                expected_lookup.get(key_part.lower())
-                or expected_lookup.get(key_no_parens.lower())
-                or expected_lookup.get(key_comp)
-            )
+            matched_key = None
+            if current_section_norm:
+                matched_key = (
+                    section_lookup.get((current_section_norm, key_part.lower()))
+                    or section_lookup.get((current_section_norm, key_full_comp))
+                    or section_lookup.get((current_section_norm, key_no_parens.lower()))
+                    or section_lookup.get((current_section_norm, key_comp))
+                    or section_lookup.get((current_section_norm, norm_key))
+                    or section_lookup.get((current_section_norm, _compact_token(norm_key)))
+                )
+
+            if not matched_key:
+                matched_key = (
+                    expected_lookup.get(key_part.lower())
+                    or expected_lookup.get(key_full_comp)
+                    or expected_lookup.get(key_no_parens.lower())
+                    or expected_lookup.get(key_comp)
+                )
 
             # Fallback to canonical universal synonym normalization
-            norm_key, _ = normalize_label_to_key_and_label(key_no_parens)
             if not matched_key:
                 if allowed_keys is None:
                     matched_key = norm_key if norm_key != "custom_field" else None

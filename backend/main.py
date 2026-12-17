@@ -46,7 +46,13 @@ from pdf_analyzer import (
 from pdf_scraper import is_local_ocr_available
 from pdf_service import process_photo_image, process_signature_transparency, stamp_pdf
 from seed import seed_database
-from vision_analyzer import get_gemini_api_key, get_vision_model_name
+from vision_analyzer import (
+    get_gemini_api_key,
+    get_vision_fast_model_name,
+    get_vision_model_name,
+    get_vision_routing_mode,
+    get_vision_strong_model_name,
+)
 
 load_dotenv()
 
@@ -435,6 +441,9 @@ def health_check():
         "service": "PDFGuru Universal PDF Backend",
         "gemini_model": get_text_model_name(),
         "gemini_vision_model": get_vision_model_name(),
+        "gemini_vision_fast_model": get_vision_fast_model_name(),
+        "gemini_vision_strong_model": get_vision_strong_model_name(),
+        "gemini_vision_routing": get_vision_routing_mode(),
         "gemini_key_configured": bool(get_gemini_api_key()),
         "local_ocr_available": is_local_ocr_available(),
         "libreoffice_available": bool(shutil.which("soffice") or shutil.which("libreoffice")),

@@ -632,6 +632,76 @@ def _detect_sections(lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sections
 
 
+_FAQ_HEADING_RE = re.compile(
+    r"\b(?:frequently\s+asked\s+questions|f\.?a\.?q\.?s?)\b",
+    re.IGNORECASE,
+)
+_FAQ_Q_RE = re.compile(r"^(?:q(?:uestion)?\s*\d*\s*[:\.\)]\s*|(?:\d+[\.\)]\s+)?)(.+\?)\s*$", re.IGNORECASE)
+_FAQ_Q_PREFIX_RE = re.compile(r"^q(?:uestion)?\s*\d*\s*[:\.\)]\s*(.+)$", re.IGNORECASE)
+_FAQ_A_PREFIX_RE = re.compile(r"^a(?:nswer)?\s*\d*\s*[:\.\)]\s*(.*)$", re.IGNORECASE)
+_PLACEHOLDER_ONLY_RE = re.compile(r"^[\s_\.\-\(\)\[\]☐□/]+$")
+
+
+def _extract_faq_pairs_from_lines(lines: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """Extracts printed Q->A FAQ pairs deterministically across every page."""
+    if not lines:
+        return []
+    full_joined = "\n".join(ln.get("text", "") for ln in lines)
+    has_faq_cue = bool(
+        _FAQ_HEADING_RE.search(full_joined)
+        or sum(1 for ln in lines if _FAQ_Q_PREFIX_RE.match(ln.get("text", "").strip())) >= 1
+    )
+    if not has_faq_cue:
+        return []
+
+    faqs: List[Dict[str, str]] = []
+    seen: set[str] = set()
+    i = 0
+    n = len(lines)
+    while i < n:
+        txt = (lines[i].get("text") or "").strip()
+        q_text: Optional[str] = None
+        m_pref = _FAQ_Q_PREFIX_RE.match(txt)
+        if m_pref:
+            q_text = m_pref.group(1).strip()
+        elif lines[i].get("is_bold") and txt.endswith("?") and len(txt) >= 12:
+            m_q = _FAQ_Q_RE.match(txt)
+            if m_q:
+                q_text = m_q.group(1).strip()
+
+        if not q_text or len(q_text) < 8 or _PLACEHOLDER_ONLY_RE.match(q_text):
+            i += 1
+            continue
+
+        ans_parts: List[str] = []
+        j = i + 1
+        while j < n:
+            nxt = (lines[j].get("text") or "").strip()
+            if not nxt:
+                j += 1
+                continue
+            if _FAQ_Q_PREFIX_RE.match(nxt):
+                break
+            if lines[j].get("is_bold") and (nxt.endswith("?") or nxt.isupper()) and ans_parts:
+                break
+            m_ans = _FAQ_A_PREFIX_RE.match(nxt)
+            clean_ans = m_ans.group(1).strip() if m_ans else nxt
+            if clean_ans and not _PLACEHOLDER_ONLY_RE.match(clean_ans):
+                ans_parts.append(clean_ans)
+            j += 1
+            if len(" ".join(ans_parts)) >= 450:
+                break
+
+        answer_text = re.sub(r"\s+", " ", " ".join(ans_parts)).strip()
+        if answer_text and len(answer_text) >= 12:
+            sig = q_text.lower()
+            if sig not in seen:
+                seen.add(sig)
+                faqs.append({"key": f"Q: {q_text}", "value": answer_text})
+        i = max(i + 1, j)
+    return faqs
+
+
 def _extract_key_values_from_lines(lines: List[Dict[str, Any]]) -> List[Dict[str, str]]:
     """Extracts already-populated `Key: Value` informational pairs from a page's lines."""
     kvs: List[Dict[str, str]] = []
@@ -802,6 +872,14 @@ def scrape_pdf_document(pdf_path: str) -> Dict[str, Any]:
         sections = _detect_sections(lines)
         full_text = "\n".join(ln["text"] for ln in lines)
         key_values = _extract_key_values_from_lines(lines)
+        faq_pairs = _extract_faq_pairs_from_lines(lines)
+        if faq_pairs:
+            seen_kv = {(kv["key"].lower(), kv["value"].lower()) for kv in key_values}
+            for fq in faq_pairs:
+                sig = (fq["key"].lower(), fq["value"].lower())
+                if sig not in seen_kv:
+                    seen_kv.add(sig)
+                    key_values.append(fq)
         tables = _extract_tables_from_cells(geometry.get("table_cells", []), lines)
         structured_sections = _group_lines_by_sections(lines, sections)
 
@@ -843,6 +921,7 @@ def scrape_pdf_document(pdf_path: str) -> Dict[str, Any]:
                 "sections": sections,
                 "structured_sections": structured_sections,
                 "key_values": key_values,
+                "faq_count": len(faq_pairs),
                 "tables": tables,
                 "lines": lines,
                 "widgets": widgets,
@@ -883,6 +962,7 @@ def summarize_scraped_for_storage(scrape_result: Dict[str, Any]) -> Dict[str, An
                 "sections": [s["title"] for s in p.get("sections", [])],
                 "structured_sections": p.get("structured_sections", []),
                 "key_values": p.get("key_values", []),
+                "faq_count": int(p.get("faq_count") or 0),
                 "tables": p.get("tables", []),
                 "widget_count": len(p.get("widgets", [])),
                 "underline_count": len(geom.get("underlines", [])),
