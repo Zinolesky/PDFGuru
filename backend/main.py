@@ -43,6 +43,15 @@ from pdf_analyzer import (
     build_dictionary_format_from_mappings,
     humanize_key,
 )
+from pdf_editor_service import (
+    apply_pdf_edits,
+    compress_pdf_bytes,
+    crop_pdf_bytes,
+    extract_page_text_spans,
+    flatten_pdf_bytes,
+    protect_pdf_bytes,
+    unlock_pdf_bytes,
+)
 from pdf_scraper import is_local_ocr_available
 from pdf_service import process_photo_image, process_signature_transparency, stamp_pdf
 from seed import seed_database
@@ -333,6 +342,8 @@ async def _return_bytes_or_blob_url(
     media_type: str,
     blob_prefix: str = "outputs",
     disposition: str = "inline",
+    extra_headers: Optional[Dict[str, str]] = None,
+    extra_json: Optional[Dict[str, Any]] = None,
 ) -> Response:
     """Returns raw bytes directly or offloads >4 MB responses on Vercel to private Blob."""
     if (
@@ -345,19 +356,23 @@ async def _return_bytes_or_blob_url(
             blob_res = await _upload_private_blob(target_path, data_bytes)
         else:
             blob_res = await _upload_private_blob(target_path, data_bytes, content_type=media_type)
-        return JSONResponse(
-            {
-                "download_url": f"/api/blob-url?pathname={quote(blob_res['pathname'])}",
-                "filename": filename,
-            }
-        )
+        payload: Dict[str, Any] = {
+            "download_url": f"/api/blob-url?pathname={quote(blob_res['pathname'])}",
+            "filename": filename,
+        }
+        if extra_json:
+            payload.update(extra_json)
+        return JSONResponse(payload)
 
+    headers = {
+        "Content-Disposition": f'{disposition}; filename="{filename}"',
+    }
+    if extra_headers:
+        headers.update(extra_headers)
     return Response(
         content=data_bytes,
         media_type=media_type,
-        headers={
-            "Content-Disposition": f'{disposition}; filename="{filename}"',
-        },
+        headers=headers,
     )
 
 
@@ -411,6 +426,7 @@ app.add_middleware(
     allow_credentials=not is_wildcard,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Original-Size", "X-Compressed-Size", "Content-Disposition"],
 )
 
 
@@ -1205,3 +1221,266 @@ def get_sample_asset(asset_name: str):
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail="Sample file not generated yet")
     return FileResponse(path, media_type="image/png")
+
+
+# =============================================================================
+# STATELESS PDF EDITOR, REDACTION & UTILITY ENDPOINTS
+# =============================================================================
+def _safe_out_pdf_name(orig_name: str, suffix: str) -> str:
+    stem = os.path.splitext(os.path.basename(orig_name or "document.pdf"))[0]
+    clean = re.sub(r"[^a-zA-Z0-9_\-]+", "_", stem).strip("_") or "document"
+    return f"{clean}_{suffix}.pdf"
+
+
+def _parse_page_numbers_arg(pages_raw: Optional[str]) -> Optional[List[int]]:
+    if not pages_raw or not str(pages_raw).strip():
+        return None
+    out: List[int] = []
+    for tok in str(pages_raw).split(","):
+        part = tok.strip()
+        if not part:
+            continue
+        m = re.match(r"^(\d+)\s*-\s*(\d+)$", part)
+        if m:
+            a, b = int(m.group(1)), int(m.group(2))
+            if a > b:
+                a, b = b, a
+            out.extend(range(max(1, a), b + 1))
+        elif part.isdigit():
+            val = int(part)
+            if val >= 1:
+                out.append(val)
+    return out or None
+
+
+@app.post("/api/edit/text-spans")
+async def edit_extract_text_spans(
+    pdf_file: Optional[UploadFile] = File(None),
+    blob_url: Optional[str] = Form(None),
+    page_number: int = Form(1),
+):
+    pdf_bytes, _ = await _read_input_file_or_blob(pdf_file, blob_url)
+    try:
+        return await anyio.to_thread.run_sync(
+            lambda: extract_page_text_spans(pdf_bytes, page_number=page_number)
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to read PDF spans: {exc}")
+
+
+@app.post("/api/edit/apply")
+async def edit_apply_endpoint(request: Request):
+    form = await request.form()
+    pdf_upload = form.get("pdf_file")
+    upload_obj = pdf_upload if (pdf_upload is not None and hasattr(pdf_upload, "read")) else None
+    blob_url_val = form.get("blob_url")
+    blob_url_str = str(blob_url_val).strip() if isinstance(blob_url_val, str) and blob_url_val.strip() else None
+    orig_name = str(form.get("filename") or "").strip() or "document.pdf"
+
+    pdf_bytes, resolved_name = await _read_input_file_or_blob(
+        upload_obj,
+        blob_url_str,
+        fallback_filename=orig_name,
+    )
+
+    raw_edits = form.get("edits_json") or "[]"
+    try:
+        edits = json.loads(raw_edits if isinstance(raw_edits, str) else "[]")
+        if not isinstance(edits, list):
+            raise ValueError("edits_json must be a JSON array")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid edits_json: {exc}")
+
+    uploaded_images: Dict[str, bytes] = {}
+    for form_key, val in form.multi_items():
+        if form_key.startswith("image__") and hasattr(val, "read"):
+            img_id = form_key[len("image__") :]
+            img_b = await val.read()
+            if img_b:
+                if len(img_b) > MAX_IMAGE_BYTES:
+                    raise HTTPException(status_code=413, detail=f"Image '{img_id}' exceeds size limit")
+                uploaded_images[img_id] = img_b
+
+    try:
+        out_bytes = await anyio.to_thread.run_sync(
+            lambda: apply_pdf_edits(pdf_bytes, edits, uploaded_images=uploaded_images)
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to apply PDF edits: {exc}")
+
+    out_name = _safe_out_pdf_name(resolved_name, "edited")
+    return await _return_bytes_or_blob_url(
+        out_bytes,
+        filename=out_name,
+        media_type="application/pdf",
+        blob_prefix="edited",
+        disposition="inline",
+    )
+
+
+@app.post("/api/edit/compress")
+async def edit_compress_endpoint(
+    pdf_file: Optional[UploadFile] = File(None),
+    blob_url: Optional[str] = Form(None),
+    filename: Optional[str] = Form(None),
+    level: str = Form("balanced"),
+):
+    pdf_bytes, resolved_name = await _read_input_file_or_blob(
+        pdf_file, blob_url, fallback_filename=filename or "document.pdf"
+    )
+    try:
+        res = await anyio.to_thread.run_sync(
+            lambda: compress_pdf_bytes(pdf_bytes, level=level)
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Compression failed: {exc}")
+
+    out_name = _safe_out_pdf_name(resolved_name, "compressed")
+    return await _return_bytes_or_blob_url(
+        res["bytes"],
+        filename=out_name,
+        media_type="application/pdf",
+        blob_prefix="compressed",
+        disposition="attachment",
+        extra_headers={
+            "X-Original-Size": str(res["original_size"]),
+            "X-Compressed-Size": str(res["compressed_size"]),
+        },
+        extra_json={
+            "original_size": res["original_size"],
+            "compressed_size": res["compressed_size"],
+        },
+    )
+
+
+@app.post("/api/edit/protect")
+async def edit_protect_endpoint(
+    pdf_file: Optional[UploadFile] = File(None),
+    blob_url: Optional[str] = Form(None),
+    filename: Optional[str] = Form(None),
+    user_password: str = Form(...),
+    owner_password: Optional[str] = Form(None),
+    allow_print: bool = Form(True),
+    allow_copy: bool = Form(False),
+    allow_modify: bool = Form(False),
+):
+    pdf_bytes, resolved_name = await _read_input_file_or_blob(
+        pdf_file, blob_url, fallback_filename=filename or "document.pdf"
+    )
+    try:
+        out_bytes = await anyio.to_thread.run_sync(
+            lambda: protect_pdf_bytes(
+                pdf_bytes,
+                user_password=user_password,
+                owner_password=owner_password,
+                allow_print=allow_print,
+                allow_copy=allow_copy,
+                allow_modify=allow_modify,
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to protect PDF: {exc}")
+
+    return await _return_bytes_or_blob_url(
+        out_bytes,
+        filename=_safe_out_pdf_name(resolved_name, "protected"),
+        media_type="application/pdf",
+        blob_prefix="protected",
+        disposition="attachment",
+    )
+
+
+@app.post("/api/edit/unlock")
+async def edit_unlock_endpoint(
+    pdf_file: Optional[UploadFile] = File(None),
+    blob_url: Optional[str] = Form(None),
+    filename: Optional[str] = Form(None),
+    password: str = Form(""),
+):
+    pdf_bytes, resolved_name = await _read_input_file_or_blob(
+        pdf_file, blob_url, fallback_filename=filename or "document.pdf"
+    )
+    try:
+        out_bytes = await anyio.to_thread.run_sync(
+            lambda: unlock_pdf_bytes(pdf_bytes, password=password)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to unlock PDF: {exc}")
+
+    return await _return_bytes_or_blob_url(
+        out_bytes,
+        filename=_safe_out_pdf_name(resolved_name, "unlocked"),
+        media_type="application/pdf",
+        blob_prefix="unlocked",
+        disposition="attachment",
+    )
+
+
+@app.post("/api/edit/crop")
+async def edit_crop_endpoint(
+    pdf_file: Optional[UploadFile] = File(None),
+    blob_url: Optional[str] = Form(None),
+    filename: Optional[str] = Form(None),
+    top_pct: float = Form(0.0),
+    right_pct: float = Form(0.0),
+    bottom_pct: float = Form(0.0),
+    left_pct: float = Form(0.0),
+    pages: Optional[str] = Form(None),
+):
+    pdf_bytes, resolved_name = await _read_input_file_or_blob(
+        pdf_file, blob_url, fallback_filename=filename or "document.pdf"
+    )
+    page_list = _parse_page_numbers_arg(pages)
+    try:
+        out_bytes = await anyio.to_thread.run_sync(
+            lambda: crop_pdf_bytes(
+                pdf_bytes,
+                top_pct=top_pct,
+                right_pct=right_pct,
+                bottom_pct=bottom_pct,
+                left_pct=left_pct,
+                page_numbers=page_list,
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to crop PDF: {exc}")
+
+    return await _return_bytes_or_blob_url(
+        out_bytes,
+        filename=_safe_out_pdf_name(resolved_name, "cropped"),
+        media_type="application/pdf",
+        blob_prefix="cropped",
+        disposition="attachment",
+    )
+
+
+@app.post("/api/edit/flatten")
+async def edit_flatten_endpoint(
+    pdf_file: Optional[UploadFile] = File(None),
+    blob_url: Optional[str] = Form(None),
+    filename: Optional[str] = Form(None),
+    strip_metadata: bool = Form(True),
+):
+    pdf_bytes, resolved_name = await _read_input_file_or_blob(
+        pdf_file, blob_url, fallback_filename=filename or "document.pdf"
+    )
+    try:
+        out_bytes = await anyio.to_thread.run_sync(
+            lambda: flatten_pdf_bytes(pdf_bytes, strip_metadata=strip_metadata)
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to flatten PDF: {exc}")
+
+    return await _return_bytes_or_blob_url(
+        out_bytes,
+        filename=_safe_out_pdf_name(resolved_name, "flattened"),
+        media_type="application/pdf",
+        blob_prefix="flattened",
+        disposition="attachment",
+    )

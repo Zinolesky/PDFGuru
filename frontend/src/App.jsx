@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import FormFiller from './components/FormFiller';
+import PdfEditor from './components/PdfEditor';
 import PdfOrganizer from './components/PdfOrganizer';
 import TemplateBuilder from './components/TemplateBuilder';
 
@@ -193,9 +194,9 @@ export default function App() {
     [fetchTemplates]
   );
 
-  // Global drag-and-drop PDF anywhere on window (without hijacking image drops or Organize tab drops)
+  // Global drag-and-drop PDF anywhere on window (without hijacking image drops or Edit/Organize tab drops)
   useEffect(() => {
-    if (activeTab === 'organize') {
+    if (activeTab === 'organize' || activeTab === 'edit') {
       setIsDraggingPdf(false);
       dragCounterRef.current = 0;
       return undefined;
@@ -308,6 +309,18 @@ export default function App() {
             </button>
             <button
               type="button"
+              data-testid="nav-edit-tab"
+              onClick={() => setActiveTab('edit')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                activeTab === 'edit'
+                  ? 'bg-amber-400 text-slate-950 shadow-xs'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
               data-testid="nav-organize-tab"
               onClick={() => setActiveTab('organize')}
               className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
@@ -395,7 +408,15 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'organize' ? (
+        {activeTab === 'edit' ? (
+          <PdfEditor
+            activeTemplate={activeTemplate}
+            onOpenInFill={async (file) => {
+              setActiveTab('filler');
+              await handleUploadPdf(file);
+            }}
+          />
+        ) : activeTab === 'organize' ? (
           <PdfOrganizer
             activeTemplate={activeTemplate}
             onOpenInFill={async (file) => {

@@ -1,3 +1,5 @@
+import { uploadPresigned } from '@vercel/blob/client';
+
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 export const DIRECT_UPLOAD_THRESHOLD_BYTES =
@@ -14,6 +16,47 @@ export async function apiFetch(path, options) {
   return fetch(apiUrl(path), options);
 }
 
+export async function postPdfToStatelessApi(
+  endpointPath,
+  file,
+  fields = {},
+  extraFiles = {}
+) {
+  const fd = new FormData();
+  const isLocalhost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  if (file.size > DIRECT_UPLOAD_THRESHOLD_BYTES && !isLocalhost && !API_BASE) {
+    const blob = await uploadPresigned(file.name, file, {
+      access: 'private',
+      handleUploadUrl: '/api/blob-upload',
+    });
+    fd.append('blob_url', blob.url);
+    fd.append('filename', file.name);
+  } else {
+    fd.append('pdf_file', file);
+    fd.append('filename', file.name);
+  }
+
+  Object.entries(fields || {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null) {
+      fd.append(k, String(v));
+    }
+  });
+
+  Object.entries(extraFiles || {}).forEach(([k, fileObj]) => {
+    if (fileObj) {
+      fd.append(k, fileObj);
+    }
+  });
+
+  return apiFetch(endpointPath, {
+    method: 'POST',
+    body: fd,
+  });
+}
+
 export async function fetchBlobOrDirectResponse(res) {
   const resContentType = res.headers.get('content-type') || '';
   if (resContentType.includes('application/json')) {
@@ -28,10 +71,12 @@ export async function fetchBlobOrDirectResponse(res) {
     return {
       blob: await blobRes.blob(),
       filename: data.filename || null,
+      jsonMeta: data,
     };
   }
   return {
     blob: await res.blob(),
     filename: null,
+    jsonMeta: null,
   };
 }
