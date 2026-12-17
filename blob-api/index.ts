@@ -1,4 +1,5 @@
-import { issueSignedToken } from '@vercel/blob';
+import { Hono } from 'hono';
+import { issueSignedToken, presignUrl } from '@vercel/blob';
 import {
   handleUploadPresigned,
   type HandleUploadPresignedBody,
@@ -15,7 +16,10 @@ function isAuthorized(request: Request): boolean {
   return (apiKey || bearer) === expectedToken;
 }
 
-export async function POST(request: Request): Promise<Response> {
+const app = new Hono();
+
+app.post('/api/blob-upload', async (c) => {
+  const request = c.req.raw;
   const maxPdfMb = Math.max(1, Number(process.env.MAX_PDF_MB || '25') || 25);
 
   try {
@@ -71,4 +75,48 @@ export async function POST(request: Request): Promise<Response> {
       headers: { 'Content-Type': 'application/json' },
     });
   }
-}
+});
+
+app.get('/api/blob-url', async (c) => {
+  const request = c.req.raw;
+  if (!isAuthorized(request)) {
+    return new Response(
+      JSON.stringify({ error: 'Invalid or missing access token' }),
+      { status: 401, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+
+  const reqUrl = new URL(request.url);
+  const pathname = (reqUrl.searchParams.get('pathname') || '').trim().replace(/^\/+/, '');
+  if (!pathname || pathname.includes('..')) {
+    return new Response(JSON.stringify({ error: 'Invalid blob pathname' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  try {
+    const token = await issueSignedToken({
+      pathname,
+      operations: ['get'],
+      validUntil: Date.now() + 10 * 60 * 1000,
+    });
+    const { presignedUrl } = await presignUrl(token, {
+      pathname,
+      operation: 'get',
+      access: 'private',
+      validUntil: Date.now() + 5 * 60 * 1000,
+    });
+
+    return Response.redirect(presignedUrl, 302);
+  } catch (error) {
+    console.error('Blob presign error:', error);
+    const message = error instanceof Error ? error.message : 'Failed to generate download URL';
+    return new Response(JSON.stringify({ error: message }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+});
+
+export default app;

@@ -12,7 +12,9 @@
       ]
     },
     "blob": {
-      "root": "blob-api"
+      "root": "blob-api",
+      "framework": "hono",
+      "entrypoint": "index.ts"
     },
     "backend": {
       "root": "backend",
