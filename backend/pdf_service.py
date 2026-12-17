@@ -1,6 +1,8 @@
 import io
+import math
 import os
 import re
+import uuid
 from typing import Any, Dict, List, Optional, Tuple
 import pymupdf
 from PIL import Image, ImageChops, ImageFilter, ImageOps
@@ -31,6 +33,210 @@ def _resolve_unicode_font_path() -> Optional[str]:
 
 UNICODE_FONT_PATH = _resolve_unicode_font_path()
 UNICODE_FONT_NAME = "pdfguru_uni"
+_BLANK_PLACEHOLDER_SPAN_RE = re.compile(r"^[\s_\.\-–—/\\\(\)\[\]\|•·]+$")
+
+
+def make_unique_font_name(
+    prefix: str = "pg_u", existing_names: Optional[set[str]] = None
+) -> str:
+    """Generates a unique page font resource name to prevent subsetted font collisions."""
+    existing = existing_names or set()
+    while True:
+        cand = f"{prefix}_{uuid.uuid4().hex[:8]}"
+        if cand not in existing:
+            return cand
+
+
+def _compute_text_mapping_rect(
+    mapping: FieldMapping,
+    page_w: float,
+    page_h: float,
+    scale_factor: float,
+) -> pymupdf.Rect:
+    x = float(mapping.x_pct) * page_w
+    y = float(mapping.y_pct) * page_h
+    w = float(mapping.width_pct or 0.25) * page_w
+    h = float(mapping.height_pct or 0.028) * page_h
+    scaled_font_size = float(mapping.font_size or 10.0) * scale_factor
+    return pymupdf.Rect(
+        x,
+        y,
+        min(page_w - 4.0, x + max(w, 28.0 * scale_factor)),
+        min(page_h - 4.0, y + max(h, scaled_font_size * 1.35)),
+    )
+
+
+def _compute_image_mapping_rect(
+    mapping: FieldMapping,
+    page_w: float,
+    page_h: float,
+    scale_factor: float,
+) -> pymupdf.Rect:
+    x = float(mapping.x_pct) * page_w
+    y = float(mapping.y_pct) * page_h
+    w = float(mapping.width_pct or 0.25) * page_w
+    h = float(mapping.height_pct or 0.028) * page_h
+    return pymupdf.Rect(
+        x,
+        y,
+        min(page_w - 2.0, x + max(w, 24.0 * scale_factor)),
+        min(page_h - 2.0, y + max(h, 16.0 * scale_factor)),
+    )
+
+
+def _collect_overlapping_text_clear_rects(
+    page: pymupdf.Page,
+    rect: pymupdf.Rect,
+    scale_factor: float,
+) -> List[pymupdf.Rect]:
+    """Finds existing non-placeholder text spans inside `rect` so refilling clears prior text."""
+    clear_rects: List[pymupdf.Rect] = []
+    text_dict = page.get_text("dict") or {}
+    for block in text_dict.get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                raw_txt = str(span.get("text") or "")
+                if not raw_txt.strip() or _BLANK_PLACEHOLDER_SPAN_RE.match(raw_txt.strip()):
+                    continue
+                bbox = span.get("bbox")
+                if not bbox or len(bbox) != 4:
+                    continue
+                srect = pymupdf.Rect(bbox)
+                v_ov = min(rect.y1, srect.y1) - max(rect.y0, srect.y0)
+                if v_ov < 0.40 * min(max(1.0, srect.height), max(1.0, rect.height)):
+                    continue
+                h_ov = min(rect.x1, srect.x1) - max(rect.x0, srect.x0)
+                if h_ov <= 0:
+                    continue
+
+                if srect.x0 < rect.x0 - 3.0 * scale_factor:
+                    include = h_ov >= 0.75 * max(1.0, srect.width) and not raw_txt.rstrip().endswith((":", "?"))
+                else:
+                    s_mid_y = (srect.y0 + srect.y1) * 0.5
+                    include = h_ov >= 0.50 * max(1.0, srect.width) or (
+                        srect.x0 >= rect.x0 - 1.5 * scale_factor
+                        and srect.x0 < rect.x1 - 2.0 * scale_factor
+                        and rect.y0 - 1.0 <= s_mid_y <= rect.y1 + 1.0
+                    )
+                if not include:
+                    continue
+
+                clear_rects.append(
+                    pymupdf.Rect(
+                        max(0.0, srect.x0 - 0.5),
+                        max(0.0, srect.y0 - 0.5),
+                        min(float(page.rect.width), srect.x1 + 0.5),
+                        min(float(page.rect.height), srect.y1 + 0.5),
+                    )
+                )
+    return clear_rects
+
+
+def _collect_pdfguru_checkmark_clear_rects(
+    page: pymupdf.Page,
+    x: float,
+    y: float,
+    slot_w: Optional[float],
+    slot_h: Optional[float],
+    scale_factor: float,
+) -> List[pymupdf.Rect]:
+    """Finds previously stamped PDFGuru vector checkmarks near `(x, y)` without touching borders."""
+    clear_rects: List[pymupdf.Rect] = []
+    max_dim = 18.0 * scale_factor
+    tol_x = max(8.0 * scale_factor, (slot_w or 0.0) * 0.65)
+    tol_y = max(8.0 * scale_factor, (slot_h or 0.0) * 0.65)
+    target_rgb = (0.04, 0.15, 0.45)
+
+    for d in page.get_drawings() or []:
+        if d.get("fill") is not None:
+            continue
+        col = d.get("color")
+        if not isinstance(col, (tuple, list)) or len(col) != 3:
+            continue
+        dist = math.sqrt(sum((float(col[i]) - target_rgb[i]) ** 2 for i in range(3)))
+        if dist > 0.15:
+            continue
+        raw_r = d.get("rect")
+        if not raw_r:
+            continue
+        d_rect = pymupdf.Rect(raw_r)
+        if d_rect.width > max_dim or d_rect.height > max_dim:
+            continue
+        cx = (d_rect.x0 + d_rect.x1) * 0.5
+        cy = (d_rect.y0 + d_rect.y1) * 0.5
+        if abs(cx - x) <= tol_x and abs(cy - y) <= tol_y:
+            pad = max(2.2, float(d.get("width") or 1.5) * 1.2)
+            clear_rects.append(
+                pymupdf.Rect(
+                    max(0.0, d_rect.x0 - pad),
+                    max(0.0, d_rect.y0 - pad),
+                    min(float(page.rect.width), d_rect.x1 + pad),
+                    min(float(page.rect.height), d_rect.y1 + pad),
+                )
+            )
+    return clear_rects
+
+
+def _clear_overlapping_slot_images(page: pymupdf.Page, rect: pymupdf.Rect) -> List[pymupdf.Rect]:
+    """
+    Clears prior stamped images inside an image slot while preserving full-page scan backgrounds.
+    Returns redaction rects (for non-scanned pages) or deletes by xref when a scan image sits underneath.
+    """
+    page_area = max(1.0, float(page.rect.width) * float(page.rect.height))
+    infos = page.get_image_info(xrefs=True) or []
+    bg_rects: List[pymupdf.Rect] = []
+    candidates: List[Tuple[int, pymupdf.Rect]] = []
+
+    for info in infos:
+        xref = info.get("xref")
+        bbox = info.get("bbox")
+        if not xref or not bbox:
+            continue
+        irect = pymupdf.Rect(bbox)
+        iarea = max(1.0, irect.get_area())
+        if iarea >= page_area * 0.25:
+            bg_rects.append(irect)
+            continue
+        inter = irect & rect
+        if inter.get_area() >= iarea * 0.60:
+            candidates.append((int(xref), irect))
+
+    redact_rects: List[pymupdf.Rect] = []
+    for xref, irect in candidates:
+        overlaps_bg = any((irect & bg).get_area() > 0 for bg in bg_rects)
+        if overlaps_bg:
+            try:
+                page.delete_image(xref)
+            except Exception:
+                pass
+        else:
+            redact_rects.append(
+                pymupdf.Rect(
+                    max(0.0, irect.x0 - 0.5),
+                    max(0.0, irect.y0 - 0.5),
+                    min(float(page.rect.width), irect.x1 + 0.5),
+                    min(float(page.rect.height), irect.y1 + 0.5),
+                )
+            )
+    return redact_rects
+
+
+def _resolve_slot_image_bytes(
+    mapping: FieldMapping, processed_images: Dict[str, bytes]
+) -> Optional[bytes]:
+    img_bytes = processed_images.get(mapping.field_key)
+    if img_bytes:
+        return img_bytes
+    fk_low = (mapping.field_key or "").lower()
+    if "witness" in fk_low and "witness_signature" in processed_images:
+        return processed_images["witness_signature"]
+    if _is_signature_like_key(fk_low) and "applicant_signature" in processed_images:
+        return processed_images["applicant_signature"]
+    if ("photo" in fk_low or "avatar" in fk_low or "passport" in fk_low) and "profile_photo" in processed_images:
+        return processed_images["profile_photo"]
+    return None
 
 
 def process_signature_transparency(
@@ -456,8 +662,76 @@ def stamp_pdf(
     # Prepare Unicode font helper
     use_unicode_ttf = bool(UNICODE_FONT_PATH)
     font_obj = pymupdf.Font(fontfile=UNICODE_FONT_PATH) if use_unicode_ttf else pymupdf.Font("helv")
-    registered_pages: set[int] = set()
+    page_font_names: Dict[int, str] = {}
     ink_color = (0.04, 0.09, 0.24)
+
+    # Pre-pass: clear prior values in target boxes before registering fonts or stamping
+    mappings_by_page: Dict[int, List[FieldMapping]] = {}
+    answered_checkbox_keys: set[str] = set()
+    for mapping in mappings:
+        page_idx = max(0, min(len(doc) - 1, (mapping.page_number or 1) - 1))
+        mappings_by_page.setdefault(page_idx, []).append(mapping)
+        if mapping.type == "checkbox":
+            cval = data_dict.get(mapping.field_key)
+            if cval is not None and str(cval).strip():
+                answered_checkbox_keys.add(mapping.field_key)
+
+    for page_idx, page_mappings in mappings_by_page.items():
+        page = doc[page_idx]
+        page_w = float(page.rect.width)
+        page_h = float(page.rect.height)
+        scale_factor = max(0.5, page_w / 595.0)
+
+        text_clear_rects: List[pymupdf.Rect] = []
+        cb_clear_rects: List[pymupdf.Rect] = []
+        img_clear_rects: List[pymupdf.Rect] = []
+        for mapping in page_mappings:
+            if mapping.type in ("text", "multiline"):
+                val = data_dict.get(mapping.field_key)
+                if val is not None and str(val).strip():
+                    rect = _compute_text_mapping_rect(mapping, page_w, page_h, scale_factor)
+                    text_clear_rects.extend(
+                        _collect_overlapping_text_clear_rects(page, rect, scale_factor)
+                    )
+            elif mapping.type == "checkbox" and mapping.field_key in answered_checkbox_keys:
+                mx = float(mapping.x_pct) * page_w
+                my = float(mapping.y_pct) * page_h
+                sw = float(mapping.width_pct) * page_w if mapping.width_pct else None
+                sh = float(mapping.height_pct) * page_h if mapping.height_pct else None
+                cb_clear_rects.extend(
+                    _collect_pdfguru_checkmark_clear_rects(page, mx, my, sw, sh, scale_factor)
+                )
+            elif mapping.type == "image":
+                if _resolve_slot_image_bytes(mapping, processed_images):
+                    rect = _compute_image_mapping_rect(mapping, page_w, page_h, scale_factor)
+                    img_clear_rects.extend(_clear_overlapping_slot_images(page, rect))
+
+        if text_clear_rects:
+            for r in text_clear_rects:
+                page.add_redact_annot(r, fill=None)
+            page.apply_redactions(
+                images=pymupdf.PDF_REDACT_IMAGE_NONE,
+                graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+                text=pymupdf.PDF_REDACT_TEXT_REMOVE,
+            )
+
+        if cb_clear_rects:
+            for r in cb_clear_rects:
+                page.add_redact_annot(r, fill=None)
+            page.apply_redactions(
+                images=pymupdf.PDF_REDACT_IMAGE_NONE,
+                graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+                text=pymupdf.PDF_REDACT_TEXT_NONE,
+            )
+
+        if img_clear_rects:
+            for r in img_clear_rects:
+                page.add_redact_annot(r, fill=None)
+            page.apply_redactions(
+                images=pymupdf.PDF_REDACT_IMAGE_REMOVE,
+                graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+                text=pymupdf.PDF_REDACT_TEXT_NONE,
+            )
 
     for mapping in mappings:
         page_idx = max(0, min(len(doc) - 1, (mapping.page_number or 1) - 1))
@@ -466,14 +740,18 @@ def stamp_pdf(
         page_h = float(page.rect.height)
         scale_factor = max(0.5, page_w / 595.0)
 
-        if use_unicode_ttf and page_idx not in registered_pages:
-            page.insert_font(fontname=UNICODE_FONT_NAME, fontfile=UNICODE_FONT_PATH)
-            registered_pages.add(page_idx)
-        active_fontname = UNICODE_FONT_NAME if use_unicode_ttf else "helv"
+        if use_unicode_ttf:
+            if page_idx not in page_font_names:
+                existing_refs = {str(f[4]) for f in (page.get_fonts() or []) if len(f) > 4}
+                fname = make_unique_font_name("pg_u", existing_refs)
+                page.insert_font(fontname=fname, fontfile=UNICODE_FONT_PATH)
+                page_font_names[page_idx] = fname
+            active_fontname = page_font_names[page_idx]
+        else:
+            active_fontname = "helv"
 
         x = float(mapping.x_pct) * page_w
         y = float(mapping.y_pct) * page_h
-        w = float(mapping.width_pct or 0.25) * page_w
         h = float(mapping.height_pct or 0.028) * page_h
         base_font_size = float(mapping.font_size or 10.0)
         scaled_font_size = base_font_size * scale_factor
@@ -484,12 +762,7 @@ def stamp_pdf(
             val = data_dict.get(mapping.field_key)
             if val is not None and str(val).strip():
                 text_str = str(val).strip()
-                rect = pymupdf.Rect(
-                    x,
-                    y,
-                    min(page_w - 4.0, x + max(w, 28.0 * scale_factor)),
-                    min(page_h - 4.0, y + max(h, scaled_font_size * 1.35)),
-                )
+                rect = _compute_text_mapping_rect(mapping, page_w, page_h, scale_factor)
                 is_multi = (
                     mapping.type == "multiline"
                     or "\n" in text_str
@@ -553,24 +826,9 @@ def stamp_pdf(
                 shape.commit()
 
         elif mapping.type == "image":
-            img_bytes = processed_images.get(mapping.field_key)
-            if not img_bytes:
-                # Helpful fallback aliases when a document uses a slightly different photo/sig key
-                fk_low = (mapping.field_key or "").lower()
-                if "witness" in fk_low and "witness_signature" in processed_images:
-                    img_bytes = processed_images["witness_signature"]
-                elif _is_signature_like_key(fk_low) and "applicant_signature" in processed_images:
-                    img_bytes = processed_images["applicant_signature"]
-                elif ("photo" in fk_low or "avatar" in fk_low or "passport" in fk_low) and "profile_photo" in processed_images:
-                    img_bytes = processed_images["profile_photo"]
-
+            img_bytes = _resolve_slot_image_bytes(mapping, processed_images)
             if img_bytes:
-                rect = pymupdf.Rect(
-                    x,
-                    y,
-                    min(page_w - 2.0, x + max(w, 24.0 * scale_factor)),
-                    min(page_h - 2.0, y + max(h, 16.0 * scale_factor)),
-                )
+                rect = _compute_image_mapping_rect(mapping, page_w, page_h, scale_factor)
                 page.insert_image(rect, stream=img_bytes, keep_proportion=True)
 
     # Subset embedded Unicode fonts to keep output PDFs compact

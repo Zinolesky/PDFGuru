@@ -7,8 +7,8 @@ import pymupdf
 from PIL import Image
 
 from pdf_service import (
-    UNICODE_FONT_NAME,
     UNICODE_FONT_PATH,
+    make_unique_font_name,
     process_signature_transparency,
 )
 
@@ -169,6 +169,7 @@ def _insert_fitted_text(
     font_size: float,
     color: Tuple[float, float, float],
     align: str = "left",
+    fontname: Optional[str] = None,
 ) -> None:
     align_map = {
         "left": pymupdf.TEXT_ALIGN_LEFT,
@@ -177,7 +178,7 @@ def _insert_fitted_text(
     }
     align_flag = align_map.get(align, pymupdf.TEXT_ALIGN_LEFT)
     font_kwargs: Dict[str, Any] = (
-        {"fontname": UNICODE_FONT_NAME, "fontfile": UNICODE_FONT_PATH}
+        {"fontname": fontname or make_unique_font_name("pg_ed"), "fontfile": UNICODE_FONT_PATH}
         if UNICODE_FONT_PATH
         else {"fontname": "helv"}
     )
@@ -256,6 +257,11 @@ def apply_pdf_edits(
             if has_redactions:
                 page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS)
 
+            existing_refs = {str(f[4]) for f in (page.get_fonts() or []) if len(f) > 4}
+            page_fontname = (
+                make_unique_font_name("pg_ed", existing_refs) if UNICODE_FONT_PATH else "helv"
+            )
+
             # Pass 2: Replacement text & overlay annotations
             for edit in page_edits:
                 kind = edit.get("kind")
@@ -273,6 +279,7 @@ def apply_pdf_edits(
                         font_size=float(edit.get("font_size") or 10.5),
                         color=color_rgb,
                         align=str(edit.get("align") or "left"),
+                        fontname=page_fontname,
                     )
 
                 elif kind == "text":
@@ -294,6 +301,7 @@ def apply_pdf_edits(
                         font_size=float(edit.get("font_size") or 12.0),
                         color=color_rgb,
                         align=str(edit.get("align") or "left"),
+                        fontname=page_fontname,
                     )
 
                 elif kind == "ink":

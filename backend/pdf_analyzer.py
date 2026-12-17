@@ -1701,6 +1701,8 @@ def _filter_occupied_and_nonfillable_mappings(
         total_alnum = 0
         covered_w = 0.0
         for ln in lines:
+            if ln.get("is_pdfguru_stamped"):
+                continue
             raw_txt = (ln.get("text") or "").strip()
             if not raw_txt:
                 continue

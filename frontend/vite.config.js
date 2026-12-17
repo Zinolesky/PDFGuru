@@ -17,6 +17,9 @@ export default defineConfig({
       },
       includeAssets: ['icon-192.png', 'icon-512.png', 'apple-touch-icon.png'],
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         navigateFallbackDenylist: [/^\/api\//],
       },
       manifest: {

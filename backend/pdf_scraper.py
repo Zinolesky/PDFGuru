@@ -14,8 +14,26 @@ def _norm(val: float, denom: float) -> float:
     return round(max(0.0, min(1.0, val / max(1.0, denom))), 4)
 
 
+def _is_pdfguru_stamped_span(span: Dict[str, Any], has_pdfguru_font: bool) -> bool:
+    """Identifies spans previously stamped by PDFGuru (`#0a173d` ink + DejaVu/PDFGuru font)."""
+    try:
+        c = int(span.get("color", 0))
+    except (TypeError, ValueError):
+        return False
+    r = (c >> 16) & 255
+    g = (c >> 8) & 255
+    b = c & 255
+    if not (abs(r - 10) <= 4 and abs(g - 23) <= 4 and abs(b - 61) <= 4):
+        return False
+    font_name = str(span.get("font") or "").lower()
+    return has_pdfguru_font or ("dejavu" in font_name)
+
+
 def _extract_lines_from_text_dict(
-    text_dict: Dict[str, Any], pw: float, ph: float
+    text_dict: Dict[str, Any],
+    pw: float,
+    ph: float,
+    has_pdfguru_font: bool = False,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Extracts reading-order text lines with font size, bold flag, and normalized rects."""
     lines: List[Dict[str, Any]] = []
@@ -26,6 +44,7 @@ def _extract_lines_from_text_dict(
             continue
         for line in block.get("lines", []):
             spans = line.get("spans", [])
+            non_empty_spans = [s for s in spans if (s.get("text") or "").strip()]
             text = "".join(s.get("text", "") for s in spans).strip()
             if not text:
                 continue
@@ -33,12 +52,14 @@ def _extract_lines_from_text_dict(
             bbox = line.get("bbox", [0, 0, 0, 0])
             x0, y0, x1, y1 = float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])
 
-            sizes = [float(s.get("size", 10.0)) for s in spans if s.get("text", "").strip()]
+            sizes = [float(s.get("size", 10.0)) for s in non_empty_spans]
             avg_size = round(sum(sizes) / max(1, len(sizes)), 2) if sizes else 10.0
             is_bold = any(
                 bool(int(s.get("flags", 0)) & 16) or "bold" in str(s.get("font", "")).lower()
-                for s in spans
-                if s.get("text", "").strip()
+                for s in non_empty_spans
+            )
+            is_pdfguru_stamped = bool(non_empty_spans) and all(
+                _is_pdfguru_stamped_span(s, has_pdfguru_font) for s in non_empty_spans
             )
             lines.append(
                 {
@@ -53,6 +74,7 @@ def _extract_lines_from_text_dict(
                     "h_pct": _norm(max(0.0, y1 - y0), ph),
                     "font_size": avg_size,
                     "is_bold": is_bold,
+                    "is_pdfguru_stamped": is_pdfguru_stamped,
                 }
             )
 
@@ -841,9 +863,16 @@ def scrape_pdf_document(pdf_path: str) -> Dict[str, Any]:
         ph = max(1.0, float(page.rect.height))
         page_num = page_idx + 1
 
+        has_pdfguru_font = any(
+            str(f[4] or "").startswith(("pdfguru_", "pg_u_", "pg_ed_"))
+            for f in (page.get_fonts() or [])
+            if len(f) > 4
+        )
         widgets = _extract_widgets(page, pw, ph)
         text_dict = page.get_text("dict")
-        lines, total_chars = _extract_lines_from_text_dict(text_dict, pw, ph)
+        lines, total_chars = _extract_lines_from_text_dict(
+            text_dict, pw, ph, has_pdfguru_font=has_pdfguru_font
+        )
         image_coverage = _extract_image_coverage(page, pw, ph)
         geometry = _extract_vector_geometry(page, pw, ph)
         text_cbs, radio_glyphs = _extract_text_checkbox_candidates(page, pw, ph)
@@ -854,7 +883,9 @@ def scrape_pdf_document(pdf_path: str) -> Dict[str, Any]:
             try:
                 tp = page.get_textpage_ocr(flags=pymupdf.TEXTFLAGS_TEXT, dpi=200, full=True)
                 ocr_dict = page.get_text("dict", textpage=tp)
-                ocr_lines, ocr_chars = _extract_lines_from_text_dict(ocr_dict, pw, ph)
+                ocr_lines, ocr_chars = _extract_lines_from_text_dict(
+                    ocr_dict, pw, ph, has_pdfguru_font=has_pdfguru_font
+                )
                 if ocr_chars > total_chars:
                     lines = ocr_lines
                     total_chars = ocr_chars
