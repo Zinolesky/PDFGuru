@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import FormFiller from './components/FormFiller';
+import PdfOrganizer from './components/PdfOrganizer';
 import TemplateBuilder from './components/TemplateBuilder';
 
 export default function App() {
@@ -192,8 +193,14 @@ export default function App() {
     [fetchTemplates]
   );
 
-  // Global drag-and-drop PDF anywhere on window (without hijacking image drops)
+  // Global drag-and-drop PDF anywhere on window (without hijacking image drops or Organize tab drops)
   useEffect(() => {
+    if (activeTab === 'organize') {
+      setIsDraggingPdf(false);
+      dragCounterRef.current = 0;
+      return undefined;
+    }
+
     const isImageDrag = (e) => {
       if (e.target?.closest?.('[data-image-dropzone="true"]')) return true;
       const items = Array.from(e.dataTransfer?.items || []);
@@ -245,7 +252,7 @@ export default function App() {
       window.removeEventListener('dragleave', onDragLeave);
       window.removeEventListener('drop', onDrop);
     };
-  }, [handleUploadPdf]);
+  }, [handleUploadPdf, activeTab]);
 
   const handleInstallClick = async () => {
     if (!deferredPrompt) return;
@@ -285,7 +292,7 @@ export default function App() {
             )}
           </div>
 
-          {/* Center: 2-Tab Segmented Switcher */}
+          {/* Center: Clean Segmented Switcher */}
           <div className="inline-flex rounded-xl bg-slate-800 p-1 border border-slate-700">
             <button
               type="button"
@@ -301,16 +308,24 @@ export default function App() {
             </button>
             <button
               type="button"
-              data-testid="nav-builder-tab"
-              onClick={() => setActiveTab('builder')}
+              data-testid="nav-organize-tab"
+              onClick={() => setActiveTab('organize')}
               className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'builder'
+                activeTab === 'organize'
                   ? 'bg-amber-400 text-slate-950 shadow-xs'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              Adjust Boxes
+              Organize
             </button>
+            {activeTab === 'builder' && (
+              <span
+                data-testid="nav-builder-active-pill"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-400 text-slate-950 shadow-xs"
+              >
+                Adjust Boxes
+              </span>
+            )}
           </div>
 
           {/* Right: Single Primary Upload PDF + Optional Install */}
@@ -380,7 +395,15 @@ export default function App() {
           </div>
         )}
 
-        {!loadingTemplates && templates.length === 0 ? (
+        {activeTab === 'organize' ? (
+          <PdfOrganizer
+            activeTemplate={activeTemplate}
+            onOpenInFill={async (file) => {
+              setActiveTab('filler');
+              await handleUploadPdf(file);
+            }}
+          />
+        ) : !loadingTemplates && templates.length === 0 ? (
           <div className="max-w-lg mx-auto mt-16 bg-white rounded-3xl border-2 border-dashed border-slate-300 p-10 text-center space-y-4 shadow-sm">
             <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
               <FileUp className="w-7 h-7" />
