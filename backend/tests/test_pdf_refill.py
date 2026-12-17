@@ -7,7 +7,7 @@ import pymupdf
 from PIL import Image
 
 from models import FieldMapping
-from pdf_analyzer import _filter_occupied_and_nonfillable_mappings
+from pdf_analyzer import _filter_occupied_and_nonfillable_mappings, analyze_pdf_document
 from pdf_editor_service import apply_pdf_edits, extract_page_text_spans
 from pdf_scraper import scrape_pdf_document
 from pdf_service import stamp_pdf
@@ -329,3 +329,39 @@ def test_reupload_pdfguru_filled_pdf_keeps_filled_fields_while_rejecting_faq():
     kept_keys = [m["field_key"] for m in kept]
     assert "residential_address" in kept_keys
     assert "faq_fake_box" not in kept_keys
+
+
+def test_wide_borderless_document_pickup_email_checkboxes_detected_and_grouped():
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+
+    # Pale blue form panel + red Document Pickup section banner (matches real form layout)
+    page.draw_rect(pymupdf.Rect(30, 60, 565, 220), color=None, fill=(0.94, 0.97, 1.0))
+    page.draw_rect(pymupdf.Rect(30, 80, 175, 100), color=None, fill=(0.92, 0.12, 0.08))
+    page.insert_text((45, 94), "Document Pickup", fontsize=11, fontname="hebo", color=(1, 1, 1))
+
+    # Row 1: two email labels + borderless white rectangular tick boxes (36x18pt)
+    page.insert_text((65, 125), "Ikejapayment@lcrng.com", fontsize=10, fontname="helv")
+    page.draw_rect(pymupdf.Rect(210, 112, 246, 130), color=None, fill=(1.0, 1.0, 1.0))
+
+    page.insert_text((260, 125), "landmarkhq@lcrng.com", fontsize=10, fontname="helv")
+    page.draw_rect(pymupdf.Rect(390, 112, 426, 130), color=None, fill=(1.0, 1.0, 1.0))
+
+    # Row 2: third option in the same section
+    page.insert_text((65, 155), "abujadocuments@lcrng.com", fontsize=10, fontname="helv")
+    page.draw_rect(pymupdf.Rect(225, 142, 261, 160), color=None, fill=(1.0, 1.0, 1.0))
+
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "doc_pickup.pdf")
+        doc.save(p)
+        doc.close()
+        res = analyze_pdf_document(p, use_vision=False)
+
+    cb_mappings = [m for m in res["mappings"] if m["type"] == "checkbox"]
+    assert len(cb_mappings) == 3
+    assert {m["field_key"] for m in cb_mappings} == {"document_pickup"}
+    assert {m["match_value"] for m in cb_mappings} == {
+        "Ikejapayment@lcrng.com",
+        "landmarkhq@lcrng.com",
+        "abujadocuments@lcrng.com",
+    }

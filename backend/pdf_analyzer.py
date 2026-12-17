@@ -879,7 +879,42 @@ def _analyze_page_geometry_offline(page_scrape: Dict[str, Any]) -> List[Dict[str
     # 2. Universal Vector / Glyph Checkbox Detection (Left OR Right of Option)
     # -------------------------------------------------------------------------
     text_paren_cbs = [c for c in checkbox_shapes if c.get("source") == "text_paren"]
-    vector_or_glyph_cbs = [c for c in checkbox_shapes if c.get("source") != "text_paren"]
+    raw_vec_cbs = [c for c in checkbox_shapes if c.get("source") != "text_paren"]
+
+    # Group all vector/glyph candidates by horizontal band first so we can safely filter `vector_wide`
+    raw_cb_rows: List[List[Dict[str, Any]]] = []
+    for cb in sorted(raw_vec_cbs, key=lambda c: (round(c["cy_pct"] / 0.015), c["cx_pct"])):
+        placed = False
+        for row in raw_cb_rows:
+            if abs(cb["cy_pct"] - row[0]["cy_pct"]) <= 0.018:
+                row.append(cb)
+                placed = True
+                break
+        if not placed:
+            raw_cb_rows.append([cb])
+
+    section_cb_counts: Dict[str, int] = {}
+    row_len_by_cb_id: Dict[int, int] = {}
+    for row in raw_cb_rows:
+        for cb in row:
+            row_len_by_cb_id[id(cb)] = len(row)
+            sec = _current_section_for_y(cb["cy_pct"], sections)
+            if sec:
+                section_cb_counts[sec] = section_cb_counts.get(sec, 0) + 1
+
+    vector_or_glyph_cbs: List[Dict[str, Any]] = []
+    for cb in raw_vec_cbs:
+        if cb.get("source") == "vector_wide":
+            sec = _current_section_for_y(cb["cy_pct"], sections)
+            in_multi_group = row_len_by_cb_id.get(id(cb), 1) >= 2 or (sec and section_cb_counts.get(sec, 0) >= 2)
+            if not in_multi_group:
+                continue
+            nearest_lbl = _find_nearest_label_for_rect(
+                cb["x_pct"], cb["y_pct"], cb["w_pct"], cb["h_pct"], lines, allow_right=True
+            )
+            if nearest_lbl and nearest_lbl["text"].rstrip().endswith((":", "?")):
+                continue
+        vector_or_glyph_cbs.append(cb)
 
     cb_rows: List[List[Dict[str, Any]]] = []
     for cb in sorted(vector_or_glyph_cbs, key=lambda c: (round(c["cy_pct"] / 0.015), c["cx_pct"])):
@@ -892,9 +927,12 @@ def _analyze_page_geometry_offline(page_scrape: Dict[str, Any]) -> List[Dict[str
         if not placed:
             cb_rows.append([cb])
 
+    prev_row_group: Optional[Tuple[Optional[str], float, str, str, str, Optional[Dict[str, Any]]]] = None
+
     for cb_row in cb_rows:
         cb_row.sort(key=lambda c: c["cx_pct"])
         row_y = sum(c["cy_pct"] for c in cb_row) / len(cb_row)
+        cur_section = _current_section_for_y(row_y, sections)
         # All text lines on the same horizontal band as this checkbox row
         band_lines = [
             (i, ln)
@@ -926,32 +964,73 @@ def _analyze_page_geometry_offline(page_scrape: Dict[str, Any]) -> List[Dict[str
         if row_prompt_line:
             group_key, group_label = normalize_label_to_key_and_label(row_prompt_line["text"])
             group_q_text = row_prompt_line["text"]
+        elif (
+            prev_row_group is not None
+            and cur_section
+            and prev_row_group[0] == cur_section
+            and 0 < (row_y - prev_row_group[1]) <= 0.065
+        ):
+            _, _, group_key, group_label, group_q_text, row_prompt_line = prev_row_group
+        elif (
+            cur_section
+            and not IGNORE_LINE_PATTERNS.search(cur_section)
+            and (len(cb_row) >= 2 or section_cb_counts.get(cur_section, 0) >= 2)
+        ):
+            group_key, group_label = normalize_label_to_key_and_label(cur_section)
+            group_q_text = cur_section
         else:
             group_key, group_label, group_q_text = None, None, None
 
+        avail_band = [
+            (i, ln)
+            for i, ln in band_lines
+            if not (row_prompt_line and ln is row_prompt_line)
+            and not ln["text"].rstrip().endswith((":", "?"))
+        ]
+
+        row_pairings: Optional[List[Tuple[Optional[int], Optional[Dict[str, Any]]]]] = None
+        if len(cb_row) >= 2 and len(avail_band) == len(cb_row):
+            left_monotonic = all(
+                -0.005 <= (cb_row[k]["x_pct"] - (avail_band[k][1]["x_pct"] + avail_band[k][1]["w_pct"])) <= 0.14
+                for k in range(len(cb_row))
+            )
+            right_monotonic = all(
+                -0.005 <= (avail_band[k][1]["x_pct"] - (cb_row[k]["x_pct"] + cb_row[k]["w_pct"])) <= 0.14
+                for k in range(len(cb_row))
+            )
+            if left_monotonic and not right_monotonic:
+                row_pairings = [(avail_band[k][0], avail_band[k][1]) for k in range(len(cb_row))]
+            elif right_monotonic and not left_monotonic:
+                row_pairings = [(avail_band[k][0], avail_band[k][1]) for k in range(len(cb_row))]
+
+        claimed_row_opt_indices: set[int] = set()
         for cb_idx, cb in enumerate(cb_row):
-            # Pair this checkbox with the closest option text to its RIGHT or LEFT (not the category prompt)
             best_opt = None
             best_opt_idx = None
-            best_dist = 0.14
-            for i, ln in band_lines:
-                if row_prompt_line and ln is row_prompt_line:
-                    continue
-                lx0 = ln["x_pct"]
-                lx1 = lx0 + ln["w_pct"]
-                # Right of box: "[ ] Option"
-                r_gap = lx0 - (cb["x_pct"] + cb["w_pct"])
-                # Left of box: "Option [ ]"
-                l_gap = cb["x_pct"] - lx1
-                dist = None
-                if -0.005 <= r_gap <= best_dist:
-                    dist = max(0.0, r_gap)
-                elif -0.005 <= l_gap <= best_dist:
-                    dist = max(0.0, l_gap) + 0.003
-                if dist is not None and dist < best_dist:
-                    best_dist = dist
-                    best_opt = ln
-                    best_opt_idx = i
+            if row_pairings is not None:
+                best_opt_idx, best_opt = row_pairings[cb_idx]
+            else:
+                # Pair this checkbox with the closest unclaimed option text to its RIGHT or LEFT
+                best_dist = 0.14
+                for i, ln in band_lines:
+                    if (row_prompt_line and ln is row_prompt_line) or i in claimed_row_opt_indices:
+                        continue
+                    lx0 = ln["x_pct"]
+                    lx1 = lx0 + ln["w_pct"]
+                    r_gap = lx0 - (cb["x_pct"] + cb["w_pct"])
+                    l_gap = cb["x_pct"] - lx1
+                    dist = None
+                    if -0.005 <= r_gap <= best_dist:
+                        dist = max(0.0, r_gap)
+                    elif -0.005 <= l_gap <= best_dist:
+                        dist = max(0.0, l_gap) + 0.003
+                    if dist is not None and dist < best_dist:
+                        best_dist = dist
+                        best_opt = ln
+                        best_opt_idx = i
+
+            if best_opt_idx is not None:
+                claimed_row_opt_indices.add(best_opt_idx)
 
             opt_text = best_opt["text"].strip(" :.,[]☐□") if best_opt else f"Option {cb_idx + 1}"
             if best_opt_idx is not None:
@@ -996,6 +1075,9 @@ def _analyze_page_geometry_offline(page_scrape: Dict[str, Any]) -> List[Dict[str
                 spot_x=cb["cx_pct"],
                 spot_y=cb["cy_pct"],
             )
+
+        if group_key:
+            prev_row_group = (cur_section, row_y, group_key, group_label or "", group_q_text or "", row_prompt_line)
 
     # -------------------------------------------------------------------------
     # 3. Table Cells: 2-Column Label->Value Tables & Header-Row Multi-Row Tables

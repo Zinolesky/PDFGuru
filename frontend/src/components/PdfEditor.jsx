@@ -58,7 +58,7 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export default function PdfEditor({ activeTemplate, onOpenInFill }) {
+export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill }) {
   const [pdfFile, setPdfFile] = useState(null);
   const [pdfUrl, setPdfUrl] = useState(null);
   const [pageNumber, setPageNumber] = useState(1);
@@ -115,6 +115,7 @@ export default function PdfEditor({ activeTemplate, onOpenInFill }) {
 
   const pdfUrlRef = useRef(null);
   const pendingImgUrlRef = useRef(null);
+  const lastHandoffIdRef = useRef(null);
 
   useEffect(() => {
     pdfUrlRef.current = pdfUrl;
@@ -181,6 +182,13 @@ export default function PdfEditor({ activeTemplate, onOpenInFill }) {
     setCompressResult(null);
     setStatus({ type: 'success', text: `Opened "${file.name}" (${formatBytes(file.size)}) in Editor.` });
   }, []);
+
+  useEffect(() => {
+    if (initialHandoff?.file && initialHandoff.id !== lastHandoffIdRef.current) {
+      lastHandoffIdRef.current = initialHandoff.id;
+      loadFileIntoEditor(initialHandoff.file);
+    }
+  }, [initialHandoff, loadFileIntoEditor]);
 
   const handleLoadActiveTemplate = async () => {
     if (!activeTemplate?.id) return;

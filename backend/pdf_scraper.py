@@ -392,6 +392,29 @@ def _extract_vector_geometry(page: pymupdf.Page, pw: float, ph: float) -> Dict[s
                 )
             continue
 
+        # 2b. Wide rectangular tick/selection boxes (e.g. borderless white choice slots)
+        if 10.0 * scale <= h <= 26.0 * scale and 22.0 * scale < w <= 46.0 * scale:
+            aspect_wide = w / max(0.1, h)
+            if 1.0 <= aspect_wide <= 2.6:
+                checkbox_candidates.append(
+                    {
+                        "x0": round(x0, 2),
+                        "y0": round(y0, 2),
+                        "x1": round(x1, 2),
+                        "y1": round(y1, 2),
+                        "x_pct": _norm(x0, pw),
+                        "y_pct": _norm(y0, ph),
+                        "w_pct": _norm(w, pw),
+                        "h_pct": _norm(h, ph),
+                        "cx_pct": _norm(x0 + w * 0.5, pw),
+                        "cy_pct": _norm(y0 + h * 0.5, ph),
+                        "source": "vector_wide",
+                        "label_before": None,
+                        "label_after": None,
+                    }
+                )
+                # Do NOT `continue` when w >= 32pt so short single-input text boxes stay in `text_boxes`
+
         # 3. Rectangular input box or large frame (photo/multiline/signature)
         if w >= 32.0 * scale and h >= 11.0 * scale:
             box_entry = {
@@ -432,7 +455,7 @@ def _clean_slot_neighbor(segment: str, is_before: bool) -> Optional[str]:
         return None
     if is_before:
         # Handle "Gender: Male (  )" -> "Male"
-        sep = re.match(r"^.*[:?]\s+([A-Za-z0-9][A-Za-z0-9/\-\s]{0,36})$", s)
+        sep = re.match(r"^.*[:?]\s+([A-Za-z0-9][A-Za-z0-9@._/\-\s]{0,44})$", s)
         if sep:
             s = sep.group(1).strip()
         s = s.strip(" ,;:-•·|()[]☐□▢○◯")

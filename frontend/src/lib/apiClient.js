@@ -16,10 +16,11 @@ export async function apiFetch(path, options) {
   return fetch(apiUrl(path), options);
 }
 
-export async function postPdfToStatelessApi(
+export async function postFileToStatelessApi(
   endpointPath,
   file,
   fields = {},
+  fileFieldName = 'file',
   extraFiles = {}
 ) {
   const fd = new FormData();
@@ -35,7 +36,7 @@ export async function postPdfToStatelessApi(
     fd.append('blob_url', blob.url);
     fd.append('filename', file.name);
   } else {
-    fd.append('pdf_file', file);
+    fd.append(fileFieldName, file);
     fd.append('filename', file.name);
   }
 
@@ -57,6 +58,29 @@ export async function postPdfToStatelessApi(
   });
 }
 
+export async function postPdfToStatelessApi(
+  endpointPath,
+  file,
+  fields = {},
+  extraFiles = {}
+) {
+  return postFileToStatelessApi(endpointPath, file, fields, 'pdf_file', extraFiles);
+}
+
+function parseFilenameFromDisposition(disposition) {
+  if (!disposition) return null;
+  const utfMatch = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (utfMatch?.[1]) {
+    try {
+      return decodeURIComponent(utfMatch[1].trim());
+    } catch {
+      return utfMatch[1].trim();
+    }
+  }
+  const basicMatch = /filename="?([^";]+)"?/i.exec(disposition);
+  return basicMatch?.[1]?.trim() || null;
+}
+
 export async function fetchBlobOrDirectResponse(res) {
   const resContentType = res.headers.get('content-type') || '';
   if (resContentType.includes('application/json')) {
@@ -76,7 +100,7 @@ export async function fetchBlobOrDirectResponse(res) {
   }
   return {
     blob: await res.blob(),
-    filename: null,
+    filename: parseFilenameFromDisposition(res.headers.get('content-disposition')),
     jsonMeta: null,
   };
 }

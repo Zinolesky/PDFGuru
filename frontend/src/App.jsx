@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   X,
 } from 'lucide-react';
+import FileConverter from './components/FileConverter';
 import FormFiller from './components/FormFiller';
 import PdfEditor from './components/PdfEditor';
 import PdfOrganizer from './components/PdfOrganizer';
@@ -23,6 +24,8 @@ export default function App() {
   const [isDraggingPdf, setIsDraggingPdf] = useState(false);
   const [appNotice, setAppNotice] = useState(null);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [editorHandoff, setEditorHandoff] = useState(null);
+  const [organizerHandoff, setOrganizerHandoff] = useState(null);
   const dragCounterRef = useRef(0);
 
   const activeTemplate =
@@ -194,9 +197,9 @@ export default function App() {
     [fetchTemplates]
   );
 
-  // Global drag-and-drop PDF anywhere on window (without hijacking image drops or Edit/Organize tab drops)
+  // Global drag-and-drop PDF anywhere on window (without hijacking image drops or Edit/Organize/Convert tab drops)
   useEffect(() => {
-    if (activeTab === 'organize' || activeTab === 'edit') {
+    if (activeTab === 'organize' || activeTab === 'edit' || activeTab === 'convert') {
       setIsDraggingPdf(false);
       dragCounterRef.current = 0;
       return undefined;
@@ -254,6 +257,27 @@ export default function App() {
       window.removeEventListener('drop', onDrop);
     };
   }, [handleUploadPdf, activeTab]);
+
+  const handleOpenInFill = useCallback(
+    async (file) => {
+      if (!file) return;
+      setActiveTab('filler');
+      await handleUploadPdf(file);
+    },
+    [handleUploadPdf]
+  );
+
+  const handleOpenInEdit = useCallback((file) => {
+    if (!file) return;
+    setEditorHandoff({ id: Date.now(), file });
+    setActiveTab('edit');
+  }, []);
+
+  const handleOpenInOrganize = useCallback((file) => {
+    if (!file) return;
+    setOrganizerHandoff({ id: Date.now(), file });
+    setActiveTab('organize');
+  }, []);
 
   const handleInstallClick = async () => {
     if (!deferredPrompt) return;
@@ -330,6 +354,18 @@ export default function App() {
               }`}
             >
               Organize
+            </button>
+            <button
+              type="button"
+              data-testid="nav-convert-tab"
+              onClick={() => setActiveTab('convert')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                activeTab === 'convert'
+                  ? 'bg-amber-400 text-slate-950 shadow-xs'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Convert
             </button>
             {activeTab === 'builder' && (
               <span
@@ -411,18 +447,23 @@ export default function App() {
         {activeTab === 'edit' ? (
           <PdfEditor
             activeTemplate={activeTemplate}
-            onOpenInFill={async (file) => {
-              setActiveTab('filler');
-              await handleUploadPdf(file);
-            }}
+            initialHandoff={editorHandoff}
+            onOpenInFill={handleOpenInFill}
+            onOpenInOrganize={handleOpenInOrganize}
           />
         ) : activeTab === 'organize' ? (
           <PdfOrganizer
             activeTemplate={activeTemplate}
-            onOpenInFill={async (file) => {
-              setActiveTab('filler');
-              await handleUploadPdf(file);
-            }}
+            initialHandoff={organizerHandoff}
+            onOpenInFill={handleOpenInFill}
+            onOpenInEdit={handleOpenInEdit}
+          />
+        ) : activeTab === 'convert' ? (
+          <FileConverter
+            activeTemplate={activeTemplate}
+            onOpenInFill={handleOpenInFill}
+            onOpenInEdit={handleOpenInEdit}
+            onOpenInOrganize={handleOpenInOrganize}
           />
         ) : !loadingTemplates && templates.length === 0 ? (
           <div className="max-w-lg mx-auto mt-16 bg-white rounded-3xl border-2 border-dashed border-slate-300 p-10 text-center space-y-4 shadow-sm">

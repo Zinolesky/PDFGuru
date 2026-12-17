@@ -22,6 +22,7 @@ from sqlalchemy import text
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from ai_service import get_text_model_name, parse_input_text
+from converter_service import convert_from_pdf, convert_to_pdf, get_supported_formats
 from models import (
     DictionaryFormatResponse,
     DocumentTemplate,
@@ -1482,5 +1483,82 @@ async def edit_flatten_endpoint(
         filename=_safe_out_pdf_name(resolved_name, "flattened"),
         media_type="application/pdf",
         blob_prefix="flattened",
+        disposition="attachment",
+    )
+
+
+# =============================================================================
+# STATELESS MULTI-FORMAT FILE CONVERTER ENDPOINTS
+# =============================================================================
+@app.get("/api/convert/formats")
+def convert_formats_endpoint():
+    return get_supported_formats()
+
+
+@app.post("/api/convert/to-pdf")
+async def convert_to_pdf_endpoint(
+    file: Optional[UploadFile] = File(None),
+    pdf_file: Optional[UploadFile] = File(None),
+    blob_url: Optional[str] = Form(None),
+    filename: Optional[str] = Form(None),
+):
+    upload_obj = file or pdf_file
+    raw_bytes, resolved_name = await _read_input_file_or_blob(
+        upload_obj, blob_url, fallback_filename=filename or "document"
+    )
+    try:
+        out_bytes, out_name = await anyio.to_thread.run_sync(
+            lambda: convert_to_pdf(raw_bytes, resolved_name)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Conversion failed: {exc}")
+
+    return await _return_bytes_or_blob_url(
+        out_bytes,
+        filename=out_name,
+        media_type="application/pdf",
+        blob_prefix="converted",
+        disposition="attachment",
+    )
+
+
+@app.post("/api/convert/from-pdf")
+async def convert_from_pdf_endpoint(
+    pdf_file: Optional[UploadFile] = File(None),
+    file: Optional[UploadFile] = File(None),
+    blob_url: Optional[str] = Form(None),
+    filename: Optional[str] = Form(None),
+    target_format: str = Form(...),
+    dpi: int = Form(150),
+):
+    upload_obj = pdf_file or file
+    raw_bytes, resolved_name = await _read_input_file_or_blob(
+        upload_obj, blob_url, fallback_filename=filename or "document.pdf"
+    )
+    try:
+        out_bytes, out_name, media_type = await anyio.to_thread.run_sync(
+            lambda: convert_from_pdf(
+                raw_bytes,
+                resolved_name,
+                target_format=target_format,
+                options={"dpi": dpi},
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Conversion failed: {exc}")
+
+    return await _return_bytes_or_blob_url(
+        out_bytes,
+        filename=out_name,
+        media_type=media_type,
+        blob_prefix="converted",
         disposition="attachment",
     )

@@ -5,6 +5,58 @@ import {
   type HandleUploadPresignedBody,
 } from '@vercel/blob/client';
 
+const ALLOWED_UPLOAD_EXTENSIONS = [
+  '.pdf',
+  '.docx',
+  '.doc',
+  '.odt',
+  '.rtf',
+  '.xlsx',
+  '.xls',
+  '.ods',
+  '.csv',
+  '.pptx',
+  '.ppt',
+  '.odp',
+  '.html',
+  '.htm',
+  '.md',
+  '.txt',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.bmp',
+  '.tif',
+  '.tiff',
+];
+
+const ALLOWED_UPLOAD_CONTENT_TYPES = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/msword',
+  'application/vnd.oasis.opendocument.text',
+  'application/rtf',
+  'text/rtf',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
+  'application/vnd.oasis.opendocument.spreadsheet',
+  'text/csv',
+  'application/csv',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.oasis.opendocument.presentation',
+  'text/html',
+  'text/markdown',
+  'text/plain',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/bmp',
+  'image/tiff',
+  'application/octet-stream',
+];
+
 function isAuthorized(request: Request): boolean {
   const expectedToken = (process.env.PDFGURU_ACCESS_TOKEN || '').trim();
   if (!expectedToken) return true;
@@ -35,22 +87,23 @@ app.post('/api/blob-upload', async (c) => {
       body,
       request,
       getSignedToken: async (pathname) => {
-        if (!pathname.toLowerCase().endsWith('.pdf')) {
-          throw new Error('Uploaded file must be a PDF document');
+        const lower = pathname.toLowerCase();
+        if (!ALLOWED_UPLOAD_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+          throw new Error('Unsupported file extension for upload');
         }
         const maxBytes = maxPdfMb * 1024 * 1024;
         const validUntil = Date.now() + 10 * 60 * 1000;
         const token = await issueSignedToken({
           pathname,
           operations: ['put'],
-          allowedContentTypes: ['application/pdf'],
+          allowedContentTypes: ALLOWED_UPLOAD_CONTENT_TYPES,
           maximumSizeInBytes: maxBytes,
           validUntil,
         });
         return {
           token,
           urlOptions: {
-            allowedContentTypes: ['application/pdf'],
+            allowedContentTypes: ALLOWED_UPLOAD_CONTENT_TYPES,
             maximumSizeInBytes: maxBytes,
             addRandomSuffix: true,
             validUntil,

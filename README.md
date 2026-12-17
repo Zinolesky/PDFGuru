@@ -2,7 +2,7 @@
 
 **Live App:** [https://pdfguru-liart.vercel.app](https://pdfguru-liart.vercel.app)
 
-**PDFGuru** — Upload any PDF to scrape structured data (tables, sections, key-values), auto-detect fillable fields with Gemini Vision + vector geometry, and stamp clean PDFs.
+**PDFGuru** — Universal PDF Scraper, Form Filler, Visual Editor, Page Organizer & Multi-Format Converter PWA across four main tabs: **`Fill | Edit | Organize | Convert`** (`Adjust Boxes` opens inside `Fill`).
 
 ---
 
@@ -28,31 +28,32 @@
 PDFGuru/
 ├── backend/
 │   ├── assets/fonts/DejaVuSans.ttf  # Embedded Unicode font (₦, €, £, ¥, accents)
-│   ├── main.py                      # FastAPI server, uploads, scraping, profiles & PDF stamping
+│   ├── main.py                      # FastAPI server: Fill, Edit, Redact, Convert & Profiles APIs
 │   ├── models.py                    # Universal SQLModel tables & Pydantic schemas
 │   ├── pdf_scraper.py               # Stage 1: Full text, AcroForm & vector geometry scraper
-│   ├── vision_analyzer.py           # Stage 3: Gemini Interactions API Vision + geometry snap
+│   ├── vision_analyzer.py           # Stage 3: 2-tier Gemini Vision + geometry snap
 │   ├── pdf_analyzer.py              # 4-stage Q->A orchestrator + dictionary format generator
 │   ├── ai_service.py                # Dynamic-schema Gemini & deterministic Key:Value parser
-│   ├── pdf_service.py               # Zero-drop auto-fit Unicode stamper + NumPy signature processor
-│   ├── seed.py                      # Seeds universal flat & AcroForm demo PDFs + demo media
-│   ├── requirements.txt             # UTF-8 Python dependencies
+│   ├── pdf_service.py               # Zero-drop auto-fit Unicode stamper + refill-safe clearing
+│   ├── pdf_editor_service.py        # Quick Text Edit, Redact, Annotate, Compress, Protect/Unlock, Crop, Flatten
+│   ├── converter_service.py         # Bidirectional To-PDF & From-PDF engine (LibreOffice, OCR, Office, Images)
+│   ├── Dockerfile.vercel            # Portable container image ($PORT-aware for Vercel & Cloud Run)
+│   ├── requirements-container.txt   # Extra container deps (pdf2docx, python-docx, python-pptx, openpyxl)
 │   └── tests/                       # Comprehensive pytest suite
+├── blob-api/
+│   └── index.ts                     # Hono Vercel Service for OIDC private Blob uploads & signed URLs
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx                  # PDFGuru PWA shell & mode switcher
-│   │   ├── constants.js             # Universal field presets & dictionary helpers
+│   │   ├── App.jsx                  # PDFGuru PWA shell (Fill | Edit | Organize | Convert)
+│   │   ├── lib/apiClient.js         # Portable API base & Blob/multipart upload helpers
+│   │   ├── lib/pdfClientTools.js    # Client-side PDF Merge, Split, Organize, Watermarks & Images tools
 │   │   └── components/
-│   │       ├── FormFiller.jsx           # Orchestrator with auto-saved drafts
-│   │       ├── DocumentPickerCard.jsx   # Upload, select, delete & re-scan documents
-│   │       ├── ScrapedDataView.jsx      # First-class scraped tables, key-values, sections & JSON export
-│   │       ├── DictionaryWorkbench.jsx  # Copy/share Key:Value format & AI extraction
-│   │       ├── DynamicFormFields.jsx    # Section-grouped text, multiline & checkbox inputs
-│   │       ├── MediaStudio.jsx          # Dynamic slots for any photo/signature/stamp + debounce
-│   │       ├── PdfPreviewPane.jsx       # Multi-page preview, download & Web Share
-│   │       ├── SavedProfilesDrawer.jsx  # Save & reuse filled data profiles across any PDF
-│   │       ├── TemplateBuilder.jsx      # Touch/mouse Q->A visual mapper (move/resize/undo/zoom)
-│   │       └── PdfPageCanvas.jsx        # PDF.js canvas with server PNG fallback & zoom
+│   │       ├── FormFiller.jsx       # Fill orchestrator with auto-saved drafts
+│   │       ├── PdfEditor.jsx        # Visual PDF editor, Quick Text Edit, Redact & Utilities
+│   │       ├── PdfOrganizer.jsx     # 100% browser-side Page Organizer, Images <-> PDF & Split
+│   │       ├── FileConverter.jsx    # Universal To-PDF & From-PDF / OCR converter hub
+│   │       ├── TemplateBuilder.jsx  # Touch/mouse Q->A visual mapper (Adjust Boxes)
+│   │       └── ...
 │   └── vite.config.js               # Single-source-of-truth VitePWA + API proxy
 ├── docker-compose.yml
 └── README.md
@@ -100,3 +101,32 @@ cd backend
 cd ..\frontend
 npm run build
 ```
+
+---
+
+## 5. Deployment Architecture & Migrating to Google Cloud Run
+
+PDFGuru runs today at **\$0/month** on **Vercel Services** (`vercel.json`):
+- `frontend` — Vite React PWA static site + Workbox offline cache.
+- `blob` — Hono service (`blob-api/index.ts`) issuing OIDC private Vercel Blob upload & download URLs.
+- `backend` — Docker Container Function (`backend/Dockerfile.vercel`) bundling Python 3.12, PyMuPDF, LibreOffice headless, Tesseract OCR, `pdf2docx`, `python-docx`, `python-pptx`, and `openpyxl`.
+
+### Migrating Backend to Google Cloud Run (For Scale / Commercialization)
+Because `backend/Dockerfile.vercel` listens on `${PORT:-80}` and `frontend/src/lib/apiClient.js` reads `VITE_API_BASE_URL`, you can move the Python backend to Google Cloud Run without rewriting backend application code:
+
+1. **Deploy the existing container to Cloud Run:**
+   ```bash
+   gcloud run deploy pdfguru-api \
+     --source backend \
+     --dockerfile backend/Dockerfile.vercel \
+     --region us-central1 \
+     --memory 2Gi \
+     --cpu 2 \
+     --timeout 300 \
+     --allow-unauthenticated \
+     --set-env-vars GEMINI_API_KEY=<YOUR_KEY>,PDFGURU_CORS_ORIGINS=https://pdfguru-liart.vercel.app
+   ```
+2. **Point the Vercel frontend at Cloud Run:**
+   - Set `VITE_API_BASE_URL=https://<your-cloud-run-service-url>` in Vercel Project Environment Variables and redeploy `frontend`.
+3. **(Optional) Persist uploaded templates & profiles cleanly:**
+   - Swap `/tmp/pdfguru/pdfguru.db` and `uploads/` for managed Cloud SQL / GCS buckets if you outgrow stateless/ephemeral container storage.

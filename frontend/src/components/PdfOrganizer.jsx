@@ -39,7 +39,7 @@ const SUBTABS = [
   { id: 'pdf2img', label: 'PDF → Images', icon: ImageIcon },
 ];
 
-export default function PdfOrganizer({ activeTemplate, onOpenInFill }) {
+export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInFill }) {
   const [subTab, setSubTab] = useState('organize');
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -48,6 +48,7 @@ export default function PdfOrganizer({ activeTemplate, onOpenInFill }) {
   // 1. Organize & Merge state (with Undo / Redo)
   // ---------------------------------------------------------------------------
   const sourcesRef = useRef(new Map());
+  const lastHandoffIdRef = useRef(null);
   const [pages, setPages] = useState([]);
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
@@ -142,6 +143,14 @@ export default function PdfOrganizer({ activeTemplate, onOpenInFill }) {
     },
     [commitPagesChange, pages.length]
   );
+
+  useEffect(() => {
+    if (initialHandoff?.file && initialHandoff.id !== lastHandoffIdRef.current) {
+      lastHandoffIdRef.current = initialHandoff.id;
+      setSubTab('organize');
+      handleAddPdfFiles([initialHandoff.file]);
+    }
+  }, [initialHandoff, handleAddPdfFiles]);
 
   const handleLoadActiveTemplate = async () => {
     if (!activeTemplate?.id) return;
