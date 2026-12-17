@@ -1,4 +1,5 @@
 import base64
+import importlib.util
 import json
 import os
 import re
@@ -215,7 +216,13 @@ async def _download_private_blob(blob_url: str) -> bytes:
     return resp.content
 
 
-async def _upload_private_blob(pathname: str, data_bytes: bytes) -> Dict[str, str]:
+def _is_module_available(module_name: str) -> bool:
+    return importlib.util.find_spec(module_name) is not None
+
+
+async def _upload_private_blob(
+    pathname: str, data_bytes: bytes, content_type: str = "application/pdf"
+) -> Dict[str, str]:
     auth = _resolve_blob_auth()
     if not auth:
         raise HTTPException(status_code=500, detail="Vercel Blob credentials are not configured")
@@ -225,7 +232,7 @@ async def _upload_private_blob(pathname: str, data_bytes: bytes) -> Dict[str, st
         "Authorization": f"Bearer {bearer_token}",
         "x-api-version": "13",
         "x-vercel-blob-access": "private",
-        "x-content-type": "application/pdf",
+        "x-content-type": content_type,
         "x-add-random-suffix": "1",
     }
     if store_id:
@@ -282,6 +289,70 @@ async def _ensure_local_pdf_path(template: DocumentTemplate) -> str:
             f.write(pdf_bytes)
         return pdf_path
     raise HTTPException(status_code=404, detail="PDF file missing on disk")
+
+
+async def _read_input_file_or_blob(
+    upload: Optional[UploadFile],
+    blob_url: Optional[str],
+    fallback_filename: str = "document.pdf",
+    max_bytes: int = MAX_PDF_BYTES,
+) -> Tuple[bytes, str]:
+    """Reads an uploaded file or downloads a private Vercel Blob URL into bytes + filename."""
+    if upload is not None:
+        raw = await upload.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty")
+        if len(raw) > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB",
+            )
+        return raw, (upload.filename or fallback_filename)
+    if blob_url:
+        raw = await _download_private_blob(blob_url)
+        if len(raw) > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB",
+            )
+        parsed_name = os.path.basename(urlparse(blob_url).path) or fallback_filename
+        return raw, (fallback_filename if fallback_filename != "document.pdf" else parsed_name)
+    raise HTTPException(status_code=400, detail="Provide an uploaded file or blob_url")
+
+
+async def _return_bytes_or_blob_url(
+    data_bytes: bytes,
+    *,
+    filename: str,
+    media_type: str,
+    blob_prefix: str = "outputs",
+    disposition: str = "inline",
+) -> Response:
+    """Returns raw bytes directly or offloads >4 MB responses on Vercel to private Blob."""
+    if (
+        IS_VERCEL
+        and len(data_bytes) > VERCEL_RESPONSE_SAFE_BYTES
+        and _resolve_blob_auth() is not None
+    ):
+        target_path = f"{blob_prefix}/{uuid.uuid4().hex[:10]}_{filename}"
+        if media_type == "application/pdf":
+            blob_res = await _upload_private_blob(target_path, data_bytes)
+        else:
+            blob_res = await _upload_private_blob(target_path, data_bytes, content_type=media_type)
+        return JSONResponse(
+            {
+                "download_url": f"/api/blob-url?pathname={quote(blob_res['pathname'])}",
+                "filename": filename,
+            }
+        )
+
+    return Response(
+        content=data_bytes,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{filename}"',
+        },
+    )
 
 
 _DB_INITIALIZED = False
@@ -366,6 +437,12 @@ def health_check():
         "gemini_vision_model": get_vision_model_name(),
         "gemini_key_configured": bool(get_gemini_api_key()),
         "local_ocr_available": is_local_ocr_available(),
+        "libreoffice_available": bool(shutil.which("soffice") or shutil.which("libreoffice")),
+        "pdf2docx_available": _is_module_available("pdf2docx"),
+        "docx_available": _is_module_available("docx"),
+        "pptx_available": _is_module_available("pptx"),
+        "openpyxl_available": _is_module_available("openpyxl"),
+        "blob_configured": _resolve_blob_auth() is not None or bool(os.getenv("BLOB_STORE_ID", "").strip()),
     }
 
 
@@ -1013,25 +1090,12 @@ async def generate_pdf_endpoint(
     safe_person = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(person_label).replace(" ", "_"))
     filename = f"PDFGuru_{safe_doc}_{safe_person}.pdf"
 
-    if (
-        IS_VERCEL
-        and len(stamped_bytes) > VERCEL_RESPONSE_SAFE_BYTES
-        and _resolve_blob_auth() is not None
-    ):
-        blob_res = await _upload_private_blob(f"stamped/{uuid.uuid4().hex[:10]}_{filename}", stamped_bytes)
-        return JSONResponse(
-            {
-                "download_url": f"/api/blob-url?pathname={quote(blob_res['pathname'])}",
-                "filename": filename,
-            }
-        )
-
-    return Response(
-        content=stamped_bytes,
+    return await _return_bytes_or_blob_url(
+        stamped_bytes,
+        filename=filename,
         media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'inline; filename="{filename}"',
-        },
+        blob_prefix="stamped",
+        disposition="inline",
     )
 
 

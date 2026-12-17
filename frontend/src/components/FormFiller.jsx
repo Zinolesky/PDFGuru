@@ -16,6 +16,7 @@ import {
   buildDocumentDictionarySpec,
   isSignatureLikeKey,
 } from '../constants';
+import { apiFetch, fetchBlobOrDirectResponse } from '../lib/apiClient';
 
 const DRAFT_PREFIX = 'pdfguru_draft_v3_';
 
@@ -554,7 +555,7 @@ export default function FormFiller({
       });
       multipart.append('image_slots_meta', JSON.stringify(slotsMeta));
 
-      const res = await fetch('/api/generate-pdf', {
+      const res = await apiFetch('/api/generate-pdf', {
         method: 'POST',
         body: multipart,
       });
@@ -562,21 +563,7 @@ export default function FormFiller({
         const errText = await res.text();
         throw new Error(errText || 'Failed to create PDF');
       }
-      const resContentType = res.headers.get('content-type') || '';
-      let pdfBlob;
-      if (resContentType.includes('application/json')) {
-        const data = await res.json();
-        if (!data?.download_url) {
-          throw new Error('Missing download URL for generated PDF');
-        }
-        const blobRes = await fetch(data.download_url);
-        if (!blobRes.ok) {
-          throw new Error(`Failed to fetch generated PDF (HTTP ${blobRes.status})`);
-        }
-        pdfBlob = await blobRes.blob();
-      } else {
-        pdfBlob = await res.blob();
-      }
+      const { blob: pdfBlob } = await fetchBlobOrDirectResponse(res);
       setGeneratedPdfUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return URL.createObjectURL(pdfBlob);

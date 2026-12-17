@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { uploadPresigned } from '@vercel/blob/client';
+import { apiFetch, DIRECT_UPLOAD_THRESHOLD_BYTES } from './lib/apiClient';
 import {
   FileUp,
   Plus,
@@ -27,7 +28,7 @@ export default function App() {
 
   const fetchTemplates = useCallback(async (preferredId = null) => {
     try {
-      const res = await fetch('/api/templates');
+      const res = await apiFetch('/api/templates');
       if (!res.ok) return;
       const data = await res.json();
       setTemplates(data);
@@ -83,7 +84,6 @@ export default function App() {
       setUploadingPdf(true);
       setAppNotice(null);
       try {
-        const directPayloadThreshold = 4 * 1024 * 1024;
         let res;
 
         const uploadMultipartFallback = async () => {
@@ -92,7 +92,7 @@ export default function App() {
             fd.append('auto_analyze', 'true');
             fd.append('use_vision', useVisionFlag ? 'true' : 'false');
             fd.append('pdf_file', file);
-            return fetch('/api/templates', {
+            return apiFetch('/api/templates', {
               method: 'POST',
               body: fd,
             });
@@ -106,7 +106,7 @@ export default function App() {
           return r;
         };
 
-        if (file.size > directPayloadThreshold) {
+        if (file.size > DIRECT_UPLOAD_THRESHOLD_BYTES) {
           let blob = null;
           try {
             blob = await uploadPresigned(file.name, file, {
@@ -127,7 +127,7 @@ export default function App() {
 
           if (blob) {
             const ingestFromBlob = async (useVisionFlag) =>
-              fetch('/api/templates/from-blob', {
+              apiFetch('/api/templates/from-blob', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -180,7 +180,7 @@ export default function App() {
   const handleDeleteTemplate = useCallback(
     async (templateId) => {
       try {
-        const res = await fetch(`/api/templates/${templateId}`, { method: 'DELETE' });
+        const res = await apiFetch(`/api/templates/${templateId}`, { method: 'DELETE' });
         if (res.ok) {
           await fetchTemplates();
           setAppNotice({ type: 'success', text: 'Document deleted.' });

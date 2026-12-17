@@ -111,8 +111,9 @@ jobs:
         run: |
           docker run -d --name pdfguru-backend-test -p 8000:8000 pdfguru-backend:ci
           for i in $(seq 1 15); do
-            if curl -fsS http://127.0.0.1:8000/api/health | grep -q '"status":"ok"'; then
-              echo "Backend container is healthy!"
+            HEALTH=$(curl -fsS http://127.0.0.1:8000/api/health || true)
+            if echo "$HEALTH" | grep -q '"status":"ok"' && echo "$HEALTH" | grep -q '"libreoffice_available":true' && echo "$HEALTH" | grep -q '"local_ocr_available":true' && echo "$HEALTH" | grep -q '"pdf2docx_available":true'; then
+              echo "Backend container is healthy: $HEALTH"
               docker rm -f pdfguru-backend-test
               exit 0
             fi

@@ -1,22 +1,41 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run build",
-  "outputDirectory": "frontend/dist",
-  "functions": {
-    "api/index.py": {
-      "maxDuration": 60,
-      "includeFiles": "backend/**",
-      "excludeFiles": "backend/{tests/**,Dockerfile,.env*,*.db,uploads/**}"
+  "services": {
+    "frontend": {
+      "root": "frontend",
+      "framework": "vite",
+      "rewrites": [
+        {
+          "source": "/((?!assets/|workbox-|sw\\.js|manifest\\.webmanifest|registerSW\\.js|icon-).*)",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    "blob": {
+      "root": "blob-api"
+    },
+    "backend": {
+      "root": "backend",
+      "runtime": "container",
+      "entrypoint": "Dockerfile.vercel"
     }
   },
   "rewrites": [
     {
-      "source": "/api/((?!blob-upload$|blob-url$).*)",
-      "destination": "/api/index.py"
+      "source": "/api/blob-upload",
+      "destination": { "service": "blob" }
     },
     {
-      "source": "/((?!api/|assets/|workbox-|sw\\.js|manifest\\.webmanifest|registerSW\\.js|icon-).*)",
-      "destination": "/index.html"
+      "source": "/api/blob-url",
+      "destination": { "service": "blob" }
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": { "service": "backend" }
+    },
+    {
+      "source": "/(.*)",
+      "destination": { "service": "frontend" }
     }
   ]
 }
