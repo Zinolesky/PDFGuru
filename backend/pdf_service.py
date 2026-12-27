@@ -1,3 +1,4 @@
+import difflib
 import io
 import math
 import os
@@ -436,7 +437,96 @@ def _checkbox_matches(field_val: Any, match_val: Optional[str]) -> bool:
         return True
     if m_compact == "yes" and v_compact in ("true", "1", "y", "checked"):
         return True
+    # Typo-tolerant match for long option labels (e.g. "International Passport" vs "International Pasport")
+    if (
+        len(v_compact) >= 6
+        and len(m_compact) >= 6
+        and re.findall(r"\d+", v_compact) == re.findall(r"\d+", m_compact)
+    ):
+        if difflib.SequenceMatcher(None, v_compact, m_compact).ratio() >= 0.86:
+            return True
     return False
+
+
+_HINT_SPAN_RE = re.compile(r"^\([A-Za-z0-9/\-\s]{2,16}\)$")
+
+
+def _adjust_rect_for_label_and_underline(
+    page: pymupdf.Page,
+    rect: pymupdf.Rect,
+    is_multiline: bool,
+    scale_factor: float,
+) -> pymupdf.Rect:
+    """
+    Prevents stamped text from overwriting printed labels ending in ':' (or format hints like
+    '(DD/MM/YY)') and aligns single-line boxes cleanly ABOVE horizontal vector underlines.
+    """
+    adj = pymupdf.Rect(rect)
+    top_band_y1 = adj.y0 + min(adj.height, 18.0 * scale_factor)
+
+    # 1. Shift x0 past any non-PDFGuru printed label/hint overlapping the top-left of `rect`
+    text_dict = page.get_text("dict") or {}
+    for block in text_dict.get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                raw_txt = str(span.get("text") or "").strip()
+                if not raw_txt:
+                    continue
+                if not (raw_txt.endswith(":") or _HINT_SPAN_RE.match(raw_txt)):
+                    continue
+                try:
+                    c = int(span.get("color", 0))
+                except (TypeError, ValueError):
+                    c = 0
+                r, g, b = (c >> 16) & 255, (c >> 8) & 255, c & 255
+                if (
+                    abs(r - 10) <= 4
+                    and abs(g - 23) <= 4
+                    and abs(b - 61) <= 4
+                    and "dejavu" in str(span.get("font") or "").lower()
+                ):
+                    continue
+                bbox = span.get("bbox")
+                if not bbox or len(bbox) != 4:
+                    continue
+                srect = pymupdf.Rect(bbox)
+                v_ov = min(top_band_y1, srect.y1) - max(adj.y0, srect.y0)
+                if v_ov <= 0.25 * max(1.0, srect.height):
+                    continue
+                if (
+                    srect.x0 < adj.x0 + 18.0 * scale_factor
+                    and srect.x1 > adj.x0
+                    and (adj.x1 - (srect.x1 + 3.0 * scale_factor)) >= 24.0 * scale_factor
+                ):
+                    adj.x0 = max(adj.x0, srect.x1 + 3.0 * scale_factor)
+
+    # 2. For single-line fields, align box bottom strictly above any horizontal underline crossing inside
+    if not is_multiline:
+        best_ul_y: Optional[float] = None
+        for d in page.get_drawings() or []:
+            raw_r = d.get("rect")
+            if not raw_r:
+                continue
+            d_rect = pymupdf.Rect(raw_r)
+            if d_rect.height > 3.0 * scale_factor or d_rect.width < 24.0 * scale_factor:
+                continue
+            h_ov = min(adj.x1, d_rect.x1) - max(adj.x0, d_rect.x0)
+            if h_ov < min(adj.width, d_rect.width) * 0.45:
+                continue
+            ul_y = float(d_rect.y0)
+            if adj.y0 + 2.0 * scale_factor < ul_y < adj.y1 - 1.5 * scale_factor:
+                if best_ul_y is None or ul_y > best_ul_y:
+                    best_ul_y = ul_y
+        if best_ul_y is not None:
+            orig_h = adj.height
+            new_y1 = best_ul_y - 1.0 * scale_factor
+            new_y0 = max(2.0, new_y1 - orig_h)
+            adj.y0 = new_y0
+            adj.y1 = max(new_y0 + 8.0 * scale_factor, new_y1)
+
+    return adj
 
 
 def _is_signature_like_key(field_key: str) -> bool:
@@ -487,7 +577,11 @@ def _stamp_single_line_autofit(
     else:
         tx = rect.x0 + 2.0 * scale_factor
 
-    baseline_y = rect.y0 + max(fs * 0.88, min(rect.height * 0.78, (rect.height + fs * 0.68) * 0.5))
+    baseline_y = min(
+        rect.y1 - max(1.6 * scale_factor, fs * 0.16),
+        rect.y0 + max(fs * 0.88, (rect.height + fs * 0.68) * 0.5),
+    )
+    baseline_y = max(rect.y0 + fs * 0.82, baseline_y)
     page.insert_text(
         pymupdf.Point(tx, baseline_y),
         rendered_text,
@@ -689,7 +783,16 @@ def stamp_pdf(
             if mapping.type in ("text", "multiline"):
                 val = data_dict.get(mapping.field_key)
                 if val is not None and str(val).strip():
+                    text_str = str(val).strip()
+                    mh = float(mapping.height_pct or 0.028) * page_h
+                    mfs = float(mapping.font_size or 10.0) * scale_factor
+                    is_multi = (
+                        mapping.type == "multiline"
+                        or "\n" in text_str
+                        or mh >= mfs * 2.2
+                    )
                     rect = _compute_text_mapping_rect(mapping, page_w, page_h, scale_factor)
+                    rect = _adjust_rect_for_label_and_underline(page, rect, is_multi, scale_factor)
                     text_clear_rects.extend(
                         _collect_overlapping_text_clear_rects(page, rect, scale_factor)
                     )
@@ -762,12 +865,13 @@ def stamp_pdf(
             val = data_dict.get(mapping.field_key)
             if val is not None and str(val).strip():
                 text_str = str(val).strip()
-                rect = _compute_text_mapping_rect(mapping, page_w, page_h, scale_factor)
                 is_multi = (
                     mapping.type == "multiline"
                     or "\n" in text_str
                     or h >= scaled_font_size * 2.2
                 )
+                rect = _compute_text_mapping_rect(mapping, page_w, page_h, scale_factor)
+                rect = _adjust_rect_for_label_and_underline(page, rect, is_multi, scale_factor)
                 if is_multi:
                     _stamp_multiline_autofit(
                         page=page,
