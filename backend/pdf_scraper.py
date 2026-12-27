@@ -23,7 +23,11 @@ def _is_pdfguru_stamped_span(span: Dict[str, Any], has_pdfguru_font: bool) -> bo
     r = (c >> 16) & 255
     g = (c >> 8) & 255
     b = c & 255
-    if not (abs(r - 10) <= 4 and abs(g - 23) <= 4 and abs(b - 61) <= 4):
+    is_pdfguru_ink = (
+        (abs(r - 10) <= 4 and abs(g - 23) <= 4 and abs(b - 61) <= 4)
+        or (abs(r - 5) <= 4 and abs(g - 15) <= 4 and abs(b - 46) <= 4)
+    )
+    if not is_pdfguru_ink:
         return False
     font_name = str(span.get("font") or "").lower()
     return has_pdfguru_font or ("dejavu" in font_name)
