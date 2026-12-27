@@ -108,6 +108,7 @@ CRITICAL RULES FOR `answer_box` ([ymin, xmin, ymax, xmax] on 0-1000 scale):
 - SPLIT-LINE & CURRENCY-DELIMITED FIELDS: NEVER span one `answer_box` across a printed currency symbol or inline divider (`₦`, `$`, `£`, `€`, `¥`, `NGN`, `USD`, `/`, `to`) that separates two blanks on a row (e.g. `Total Cost: ____ (amount in word) ____` followed by `________ ₦ ________`). Emit separate fields so the words box ends cleanly before any divider/symbol and the figures box starts strictly to the RIGHT of the printed currency symbol (`₦`, `$`, etc.). Include the qualifier in BOTH `label` and `question_text` (e.g. `label: "Total Cost (Amount in words)"`, `question_text: "Total Cost (Amount in words)"` and `label: "Total Cost (Amount in figures, ₦)"`, `question_text: "Total Cost (Amount in figures, ₦)"`).
 - For `checkbox` / radio options: emit ONE entry per option box or `(  )` slot, and ALL checkbox/radio options belonging to the same question MUST share the EXACT SAME `field_key` and `label` (do NOT append `_yes`, `_no`, `_ongoing`, etc. to `field_key`).
 - BORDERLESS / WIDE RECTANGULAR CHECKBOXES & EMAIL/LOCATION CHOICE GRIDS: Never ignore empty white or light-shaded rectangular tick boxes placed next to a list of options — even when the option labels look like email addresses, branch/pickup offices, payment plans, or ID types (e.g. under a heading like "Document Pickup" with "Ikejapayment@lcrng.com [ ]", "landmarkhq@lcrng.com [ ]", "abujadocuments@lcrng.com [ ]", or "Means of Identification"). These are fillable `type="checkbox"` options, NOT read-only contact info. Emit ONE `checkbox` entry per box, all sharing the same `field_key` and `label` derived from their section/prompt (e.g. `field_key="document_pickup"`, `label="Document Pickup"`), with `match_value` set to each option's exact printed text.
+- WIDE SPECIFY/OTHER BOXES: An option like "Others (Specify) [   wide box   ]" or "If Other, please specify: ____" with a wide text box or underline is ALWAYS `type="text"` (NEVER `type="checkbox"`), with `label` formatted as `"<Parent> — Others (Specify)"`.
 - SAME-LINE & NEXT-LINE CONDITIONAL FOLLOW-UPS: Whenever a row, table cell, or the very next line contains a conditional/inline write-in prompt tied to a checkbox/choice question (e.g. `Yes ( ) No ( ) What/Where?`, `Yes ( ) No ( ) Why:`, `If Yes, Project Name & Location:`, `If Other, please specify:`, `Ongoing ( ) Completed ( ) Date of Completion:`, `Yes ( ) No ( ) Exempted ( ) NYSC Date:`), emit BOTH the checkbox entries AND a separate `type="text"` field for the blank write-in area. When two different questions share the same row (e.g. `Radio __ Others __ | Do you own any property...? Yes __ No __`) and the next line asks `If Yes, ...`, match the condition (`Yes`) to the parent question whose options actually include that trigger! Set BOTH `parent_field_key` to that parent's exact `field_key` AND `question_text` to `"<Parent Question> — <Follow-up Prompt>"` (e.g. `"Do you own any property with Zylus homes and Property? — If Yes, Project Name & Location:"`). NEVER leave `question_text` as bare `"Why:"` or `"What/Where?"`, NEVER include raw `( )` checkbox options inside a text field's `label` or `question_text`, and set `parent_field_key: null` for ordinary non-followup fields.
 - COMPLETE QUESTION TEXT: For every field (`checkbox`, `text`, `multiline`, `image`), `question_text` MUST be the full, self-contained question from the PDF so a user can answer accurately without opening the PDF.
 - If a checkbox option is literally `"None"`, `"N/A"`, or `"No"`, return that exact string for `match_value` — NEVER JSON `null`.
@@ -260,19 +261,20 @@ def _snap_to_vector_geometry(
                 round(max(0.016, best_box["h_pct"] - pad_y * 2), 4),
             ), True
 
-        # 2. Try snapping to a horizontal underline right beneath the predicted box
+        # 2. Try snapping to a horizontal underline beneath OR passing through the middle of the predicted box
         best_ul = None
         best_score = 0.032
         y_bottom = y + h
+        y_mid = y + h * 0.5
         for ul in geometry.get("underlines", []):
-            y_diff = abs(ul["y_pct"] - y_bottom)
+            y_diff = min(abs(ul["y_pct"] - y_bottom), abs(ul["y_pct"] - y_mid))
             x_overlap = min(x + w, ul["x_pct"] + ul["w_pct"]) - max(x, ul["x_pct"])
-            if y_diff <= best_score and x_overlap >= min(w, ul["w_pct"]) * 0.45:
+            if y_diff <= best_score and x_overlap >= min(w, ul["w_pct"]) * 0.40:
                 best_score = y_diff
                 best_ul = ul
         if best_ul:
-            box_h = max(0.022, min(0.045, h))
-            snapped_y = max(0.005, best_ul["y_pct"] - box_h + 0.002)
+            box_h = max(0.020, min(0.038, h))
+            snapped_y = max(0.005, best_ul["y_pct"] - box_h - 0.001)
             return (
                 round(best_ul["x_pct"], 4),
                 round(snapped_y, 4),
@@ -969,18 +971,59 @@ def _analyze_single_page_vision(
         return page_num, [], page_summary, kv_list, scanned_text, None
 
     geometry = page_scrape.get("geometry", {})
+    pw_pt = float(page_scrape.get("width") or 595.0)
+    ph_pt = float(page_scrape.get("height") or 842.0)
     results: List[Dict[str, Any]] = []
+    used_promoted_keys: set[str] = set()
+
+    def _wide_geometry_match_for_cb(ans_rect: Tuple[float, float, float, float]) -> bool:
+        ax, ay, aw, ah = ans_rect
+        for b in geometry.get("text_boxes", []):
+            bw_pt = float(b.get("w_pct") or 0.0) * pw_pt
+            bh_pt = max(1.0, float(b.get("h_pct") or 0.0) * ph_pt)
+            if bw_pt < 55.0 or (bw_pt / bh_pt) < 2.6:
+                continue
+            bx0, by0 = float(b["x_pct"]), float(b["y_pct"])
+            bx1, by1 = bx0 + float(b["w_pct"]), by0 + float(b["h_pct"])
+            if min(ax + aw, bx1) > max(ax, bx0) and min(ay + ah, by1) > max(ay, by0):
+                return True
+        for ul in geometry.get("underlines", []):
+            uw_pt = float(ul.get("w_pct") or 0.0) * pw_pt
+            if uw_pt < 55.0:
+                continue
+            ux0, ux1 = float(ul["x_pct"]), float(ul["x_pct"]) + float(ul["w_pct"])
+            if min(ax + aw, ux1) > max(ax, ux0) and abs(float(ul["y_pct"]) - (ay + ah * 0.5)) <= 0.025:
+                return True
+        return False
 
     for f in parsed.fields:
         ans_pct = _box1000_to_pct(f.answer_box)
         if not ans_pct:
             continue
+        eff_type = f.type
+        promoted_from_cb = False
         if f.type == "checkbox":
+            aw_pt = ans_pct[2] * pw_pt
+            ah_pt = max(1.0, ans_pct[3] * ph_pt)
+            aspect = aw_pt / ah_pt
+            meta_txt = f"{f.match_value or ''} {f.label or ''} {f.question_text or ''}"
+            is_specify_lbl = bool(
+                re.search(r"\b(?:specify|describe|explain|details|state)\b", meta_txt, re.IGNORECASE)
+            )
+            if (
+                (aw_pt >= 55.0 and aspect >= 2.6)
+                or (is_specify_lbl and aw_pt >= 42.0)
+                or (is_specify_lbl and _wide_geometry_match_for_cb(ans_pct))
+            ):
+                eff_type = "text"
+                promoted_from_cb = True
+
+        if eff_type == "checkbox":
             ax, ay, aw, ah = ans_pct
             snapped_rect = (round(ax + aw * 0.5, 4), round(ay + ah * 0.5, 4), 0.0, 0.0)
             was_snapped = False
         else:
-            snapped_rect, was_snapped = _snap_to_vector_geometry(f.type, ans_pct, geometry)
+            snapped_rect, was_snapped = _snap_to_vector_geometry(eff_type, ans_pct, geometry)
         q_pct = _box1000_to_pct(f.question_box)
 
         sx, sy, sw, sh = snapped_rect
@@ -992,30 +1035,48 @@ def _analyze_single_page_vision(
             conf = round(min(0.98, conf + 0.08), 2)
 
         raw_mv = f.match_value.strip() if f.match_value and f.match_value.strip() else None
+        if promoted_from_cb:
+            parent_fk = f_key
+            if not f_key.endswith(("_specify", "_other", "_details")):
+                f_key = _slugify(f"{f_key}_specify")
+            while f_key in used_promoted_keys:
+                f_key = _slugify(f"{f_key}_text")
+            used_promoted_keys.add(f_key)
+            if raw_mv and raw_mv.lower() not in clean_label.lower():
+                clean_label = f"{clean_label} — {raw_mv}"[:80]
+            if raw_mv and raw_mv.lower() not in q_text.lower():
+                q_text = f"{q_text} — {raw_mv}"[:300]
+            parent_ref = (
+                _slugify(f.parent_field_key)
+                if f.parent_field_key and f.parent_field_key.strip()
+                else parent_fk
+            )
+        else:
+            parent_ref = (
+                _slugify(f.parent_field_key)
+                if f.parent_field_key and f.parent_field_key.strip()
+                else None
+            )
 
         mapping: Dict[str, Any] = {
-            "type": f.type,
+            "type": eff_type,
             "field_key": f_key,
             "label": clean_label,
             "question_text": q_text,
             "section": (f.section or "").strip() or None,
-            "match_value": raw_mv if f.type == "checkbox" else None,
-            "_raw_match_value": raw_mv if f.type == "checkbox" else None,
-            "_parent_field_key": (
-                _slugify(f.parent_field_key)
-                if f.parent_field_key and f.parent_field_key.strip()
-                else None
-            ),
+            "match_value": raw_mv if eff_type == "checkbox" else None,
+            "_raw_match_value": raw_mv if eff_type == "checkbox" else None,
+            "_parent_field_key": parent_ref,
             "x_pct": sx,
             "y_pct": sy,
-            "width_pct": None if f.type == "checkbox" else round(max(0.03, sw), 4),
-            "height_pct": None if f.type == "checkbox" else round(max(0.018, sh), 4),
+            "width_pct": None if eff_type == "checkbox" else round(max(0.03, sw), 4),
+            "height_pct": None if eff_type == "checkbox" else round(max(0.018, sh), 4),
             "qx_pct": q_pct[0] if q_pct else None,
             "qy_pct": q_pct[1] if q_pct else None,
             "qw_pct": q_pct[2] if q_pct else None,
             "qh_pct": q_pct[3] if q_pct else None,
             "page_number": page_num,
-            "font_size": 10.0 if f.type in ("text", "multiline") else None,
+            "font_size": 10.0 if eff_type in ("text", "multiline") else None,
             "align": "left",
             "confidence": conf,
             "detection_source": "vision_snapped" if was_snapped else "vision",
@@ -1039,17 +1100,21 @@ def _should_escalate_to_strong(
     page_fields: List[Dict[str, Any]],
     page_scrape: Dict[str, Any],
 ) -> bool:
-    if page_fields:
-        return _avg_field_confidence(page_fields) < 0.78
     geom = page_scrape.get("geometry", {}) or {}
     blank_count = (
         len(geom.get("underlines", []))
         + len(geom.get("text_boxes", []))
         + len(geom.get("checkbox_candidates", []))
     )
+    faq_lines = len(_FAQ_LINE_RE.findall(page_scrape.get("full_text") or ""))
+    if page_fields:
+        if _avg_field_confidence(page_fields) < 0.78:
+            return True
+        if blank_count >= 6 and len(page_fields) < blank_count * 0.65 and faq_lines < 2:
+            return True
+        return False
     if blank_count < 4:
         return False
-    faq_lines = len(_FAQ_LINE_RE.findall(page_scrape.get("full_text") or ""))
     return faq_lines < 2
 
 
@@ -1103,7 +1168,11 @@ def _analyze_single_page_vision_with_orchestration(
         if not esc_res[5]:
             esc_fields = esc_res[1]
             if (not page_fields and esc_fields) or (
-                esc_fields and _avg_field_confidence(esc_fields) >= _avg_field_confidence(page_fields)
+                esc_fields
+                and (
+                    len(esc_fields) > len(page_fields)
+                    or _avg_field_confidence(esc_fields) >= _avg_field_confidence(page_fields)
+                )
             ):
                 pnum, page_fields, summary, kvs, ocr_txt, page_err = esc_res
                 used_model = strong_model
