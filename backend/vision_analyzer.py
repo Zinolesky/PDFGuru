@@ -1076,7 +1076,15 @@ def _analyze_single_page_vision(
             "qw_pct": q_pct[2] if q_pct else None,
             "qh_pct": q_pct[3] if q_pct else None,
             "page_number": page_num,
-            "font_size": 10.0 if eff_type in ("text", "multiline") else None,
+            "font_size": (
+                11.5
+                if eff_type == "multiline"
+                else (
+                    round(max(11.5, min(14.5, max(0.018, sh) * ph_pt * 0.60)), 1)
+                    if eff_type == "text"
+                    else None
+                )
+            ),
             "align": "left",
             "confidence": conf,
             "detection_source": "vision_snapped" if was_snapped else "vision",
