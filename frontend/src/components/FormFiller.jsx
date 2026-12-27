@@ -110,6 +110,17 @@ export default function FormFiller({
   const [savingPositions, setSavingPositions] = useState(false);
   const [fallbackImageUrls, setFallbackImageUrls] = useState({});
   const [removedUndo, setRemovedUndo] = useState(null);
+  const TEXT_SCALE_STORAGE_KEY = 'pdfguru_text_scale_v1';
+  const TEXT_SCALE_MAP = { normal: 1.0, large: 1.2, xl: 1.4 };
+  const [textSizePreset, setTextSizePreset] = useState(() => {
+    try {
+      const saved = localStorage.getItem(TEXT_SCALE_STORAGE_KEY);
+      return saved && TEXT_SCALE_MAP[saved] ? saved : 'normal';
+    } catch {
+      return 'normal';
+    }
+  });
+  const fontScale = TEXT_SCALE_MAP[textSizePreset] || 1.0;
 
   useEffect(() => {
     setDraftMappings(
@@ -501,10 +512,11 @@ export default function FormFiller({
     });
   };
 
-  const handleGeneratePdf = async (overrideMappings = null) => {
+  const handleGeneratePdf = async (overrideMappings = null, overrideFontScale = null) => {
     if (!activeTemplate) return;
     setGeneratingPdf(true);
     setStatusMessage(null);
+    const activeFontScale = overrideFontScale ?? fontScale;
     try {
       const sourceMappings = Array.isArray(overrideMappings)
         ? overrideMappings
@@ -515,6 +527,7 @@ export default function FormFiller({
       const sendGenerateRequest = async (statelessMode) => {
         const multipart = new FormData();
         multipart.append('form_data', JSON.stringify(formData));
+        multipart.append('font_scale', String(activeFontScale));
         if (activeTemplate.pdf_filename) {
           multipart.append('expected_pdf_filename', activeTemplate.pdf_filename);
         }
@@ -652,6 +665,19 @@ export default function FormFiller({
       detection_source: overrideSource || m.detection_source || 'manual',
       acroform_field_name: m.acroform_field_name || null,
     }));
+
+  const handleChangeTextSizePreset = (nextPreset) => {
+    if (!TEXT_SCALE_MAP[nextPreset]) return;
+    setTextSizePreset(nextPreset);
+    try {
+      localStorage.setItem(TEXT_SCALE_STORAGE_KEY, nextPreset);
+    } catch {
+      // ignore storage errors
+    }
+    if (generatedPdfUrl && !adjustMode) {
+      handleGeneratePdf(null, TEXT_SCALE_MAP[nextPreset]);
+    }
+  };
 
   const _saveMappingsWithFallback = async (templateObj, serializedPayload) => {
     const expQs = templateObj?.pdf_filename
@@ -1009,6 +1035,9 @@ export default function FormFiller({
             hasPositionEdits={hasPositionEdits}
             generatingPdf={generatingPdf}
             savingPositions={savingPositions}
+            textSizePreset={textSizePreset}
+            fontScale={fontScale}
+            onChangeTextSizePreset={handleChangeTextSizePreset}
             onPreviewPageChange={setPreviewPage}
             onToggleAdjustMode={() => {
               if (adjustMode) {
