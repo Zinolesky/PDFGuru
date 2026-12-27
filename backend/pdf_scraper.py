@@ -869,6 +869,150 @@ def _group_lines_by_sections(
     return grouped
 
 
+_TEXT_UNDERLINE_RE = re.compile(r"_{6,}|\.{8,}")
+
+
+def _extract_text_underlines(
+    page: pymupdf.Page,
+    pw: float,
+    ph: float,
+    scale: float,
+) -> List[Dict[str, Any]]:
+    """Extracts long underscore/dot leader text runs (`_{6,}` or `.{8,}`) into underline geometry."""
+    underlines: List[Dict[str, Any]] = []
+    min_w = 28.0 * scale
+    try:
+        raw_dict = page.get_text("rawdict") or {}
+    except Exception:
+        return underlines
+
+    for block in raw_dict.get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                chars = span.get("chars") or []
+                if len(chars) < 6:
+                    continue
+                txt = "".join(c.get("c", "") for c in chars)
+                for m in _TEXT_UNDERLINE_RE.finditer(txt):
+                    seg = chars[m.start() : m.end()]
+                    if not seg:
+                        continue
+                    xs0 = [float(c["bbox"][0]) for c in seg if c.get("bbox")]
+                    ys0 = [float(c["bbox"][1]) for c in seg if c.get("bbox")]
+                    xs1 = [float(c["bbox"][2]) for c in seg if c.get("bbox")]
+                    ys1 = [float(c["bbox"][3]) for c in seg if c.get("bbox")]
+                    if not xs0 or not xs1:
+                        continue
+                    ux0, ux1 = min(xs0), max(xs1)
+                    uy0, uy1 = min(ys0), max(ys1)
+                    uw = max(0.0, ux1 - ux0)
+                    if uw < min_w:
+                        continue
+                    underlines.append(
+                        {
+                            "x0": round(ux0, 2),
+                            "y0": round(uy1 - max(1.0, 1.0 * scale), 2),
+                            "x1": round(ux1, 2),
+                            "y1": round(uy1, 2),
+                            "x_pct": _norm(ux0, pw),
+                            "y_pct": _norm(uy1, ph),
+                            "w_pct": _norm(uw, pw),
+                            "h_pct": _norm(max(1.0, uy1 - uy0), ph),
+                            "source": "text_underline",
+                        }
+                    )
+    return underlines
+
+
+def _merge_comb_boxes(
+    checkbox_candidates: List[Dict[str, Any]],
+    text_boxes: List[Dict[str, Any]],
+    pw: float,
+    ph: float,
+    scale: float,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    Merges runs of >= 4 adjacent uniform small vector boxes (e.g. Date: [ ][ ] [ ][ ] [ ][ ][ ][ ])
+    into a single spanning text_box and removes those comb cells from checkbox_candidates.
+    """
+    eligible = [
+        (i, c)
+        for i, c in enumerate(checkbox_candidates)
+        if c.get("source") == "vector"
+        and float(c.get("x1", 0.0)) - float(c.get("x0", 0.0)) <= 24.0 * scale
+        and float(c.get("y1", 0.0)) - float(c.get("y0", 0.0)) <= 26.0 * scale
+    ]
+    if len(eligible) < 4:
+        return checkbox_candidates, text_boxes
+
+    # Group eligible boxes into horizontal rows
+    rows: List[List[Tuple[int, Dict[str, Any]]]] = []
+    for item in sorted(eligible, key=lambda pair: (float(pair[1]["y0"]), float(pair[1]["x0"]))):
+        c = item[1]
+        cy = (float(c["y0"]) + float(c["y1"])) * 0.5
+        placed = False
+        for row in rows:
+            rc = row[0][1]
+            rcy = (float(rc["y0"]) + float(rc["y1"])) * 0.5
+            if abs(cy - rcy) <= 6.0 * scale:
+                row.append(item)
+                placed = True
+                break
+        if not placed:
+            rows.append([item])
+
+    merged_indices: set[int] = set()
+    new_text_boxes = list(text_boxes)
+
+    for row in rows:
+        if len(row) < 4:
+            continue
+        row.sort(key=lambda pair: float(pair[1]["x0"]))
+        clusters: List[List[Tuple[int, Dict[str, Any]]]] = [[row[0]]]
+        for pair in row[1:]:
+            prev_c = clusters[-1][-1][1]
+            cur_c = pair[1]
+            gap = float(cur_c["x0"]) - float(prev_c["x1"])
+            if -2.0 * scale <= gap <= 14.0 * scale:
+                clusters[-1].append(pair)
+            else:
+                clusters.append([pair])
+
+        for cluster in clusters:
+            if len(cluster) < 4:
+                continue
+            heights = [float(c["y1"]) - float(c["y0"]) for _, c in cluster]
+            if (max(heights) - min(heights)) > 4.0 * scale:
+                continue
+            x0 = min(float(c["x0"]) for _, c in cluster)
+            y0 = min(float(c["y0"]) for _, c in cluster)
+            x1 = max(float(c["x1"]) for _, c in cluster)
+            y1 = max(float(c["y1"]) for _, c in cluster)
+            new_text_boxes.append(
+                {
+                    "x0": round(x0, 2),
+                    "y0": round(y0, 2),
+                    "x1": round(x1, 2),
+                    "y1": round(y1, 2),
+                    "x_pct": _norm(x0, pw),
+                    "y_pct": _norm(y0, ph),
+                    "w_pct": _norm(max(0.0, x1 - x0), pw),
+                    "h_pct": _norm(max(0.0, y1 - y0), ph),
+                    "source": "comb_merged",
+                }
+            )
+            for idx_cb, _ in cluster:
+                merged_indices.add(idx_cb)
+
+    if not merged_indices:
+        return checkbox_candidates, text_boxes
+
+    remaining_cbs = [c for i, c in enumerate(checkbox_candidates) if i not in merged_indices]
+    return remaining_cbs, new_text_boxes
+
+
 def scrape_pdf_document(pdf_path: str) -> Dict[str, Any]:
     """
     Stage 1 Universal PDF Scraper.
@@ -898,6 +1042,15 @@ def scrape_pdf_document(pdf_path: str) -> Dict[str, Any]:
         )
         image_coverage = _extract_image_coverage(page, pw, ph)
         geometry = _extract_vector_geometry(page, pw, ph)
+        scale = max(0.5, pw / 595.0)
+        text_underlines = _extract_text_underlines(page, pw, ph, scale)
+        if text_underlines:
+            geometry["underlines"] = _dedupe_rects(geometry["underlines"] + text_underlines)
+        merged_cbs, merged_text_boxes = _merge_comb_boxes(
+            geometry["checkbox_candidates"], geometry["text_boxes"], pw, ph, scale
+        )
+        geometry["checkbox_candidates"] = merged_cbs
+        geometry["text_boxes"] = _dedupe_rects(merged_text_boxes)
         text_cbs, radio_glyphs = _extract_text_checkbox_candidates(page, pw, ph)
 
         ocr_used = False
