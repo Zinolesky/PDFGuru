@@ -31,6 +31,7 @@ import {
 import PdfPageCanvas from './PdfPageCanvas';
 import { apiUrl, fetchBlobOrDirectResponse, postPdfToStatelessApi } from '../lib/apiClient';
 import { triggerBlobDownload } from '../lib/pdfClientTools';
+import { fetchTemplatePdfFile } from '../lib/templateCache';
 
 const TOOLS = [
   { id: 'select', label: 'Select', icon: MousePointer },
@@ -191,14 +192,12 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
   }, [initialHandoff, loadFileIntoEditor]);
 
   const handleLoadActiveTemplate = async () => {
-    if (!activeTemplate?.id) return;
+    if (!activeTemplate) return;
     setBusy(true);
     setStatus(null);
     try {
-      const res = await fetch(apiUrl(`/api/templates/${activeTemplate.id}/pdf`));
-      if (!res.ok) throw new Error(`Failed to load "${activeTemplate.name}"`);
-      const blob = await res.blob();
-      const file = new File([blob], `${activeTemplate.name}.pdf`, { type: 'application/pdf' });
+      const file = await fetchTemplatePdfFile(activeTemplate);
+      if (!file) throw new Error(`Could not load "${activeTemplate.name}". Please upload the PDF directly.`);
       loadFileIntoEditor(file);
     } catch (err) {
       setStatus({ type: 'error', text: err.message });

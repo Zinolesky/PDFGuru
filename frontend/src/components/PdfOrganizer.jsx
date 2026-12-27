@@ -23,6 +23,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { apiUrl } from '../lib/apiClient';
+import { fetchTemplatePdfFile } from '../lib/templateCache';
 import {
   buildOrganizedPdf,
   imagesToPdf,
@@ -153,13 +154,13 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
   }, [initialHandoff, handleAddPdfFiles]);
 
   const handleLoadActiveTemplate = async () => {
-    if (!activeTemplate?.id) return;
+    if (!activeTemplate) return;
     setBusy(true);
     setStatus(null);
     try {
-      const res = await fetch(apiUrl(`/api/templates/${activeTemplate.id}/pdf`));
-      if (!res.ok) throw new Error(`Could not fetch "${activeTemplate.name}" (HTTP ${res.status})`);
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      const file = await fetchTemplatePdfFile(activeTemplate);
+      if (!file) throw new Error(`Could not fetch "${activeTemplate.name}". Please upload the PDF directly.`);
+      const bytes = new Uint8Array(await file.arrayBuffer());
       const { source, pages: loadedPages } = await loadPdfSource(bytes, `${activeTemplate.name}.pdf`);
       sourcesRef.current.set(source.id, source);
       commitPagesChange((prev) => [...prev, ...loadedPages]);
@@ -439,13 +440,13 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
   };
 
   const handleLoadTemplateForImages = async () => {
-    if (!activeTemplate?.id) return;
+    if (!activeTemplate) return;
     setBusy(true);
     setStatus(null);
     try {
-      const res = await fetch(apiUrl(`/api/templates/${activeTemplate.id}/pdf`));
-      if (!res.ok) throw new Error(`Could not fetch "${activeTemplate.name}"`);
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      const file = await fetchTemplatePdfFile(activeTemplate);
+      if (!file) throw new Error(`Could not fetch "${activeTemplate.name}". Please upload the PDF directly.`);
+      const bytes = new Uint8Array(await file.arrayBuffer());
       await handleLoadPdfForImages(bytes, `${activeTemplate.name}.pdf`);
     } catch (err) {
       setStatus({ type: 'error', text: err.message });

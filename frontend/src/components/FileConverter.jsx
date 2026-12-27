@@ -20,12 +20,12 @@ import {
 } from 'lucide-react';
 import {
   apiFetch,
-  apiUrl,
   fetchBlobOrDirectResponse,
   postFileToStatelessApi,
   postPdfToStatelessApi,
 } from '../lib/apiClient';
 import { triggerBlobDownload } from '../lib/pdfClientTools';
+import { fetchTemplatePdfFile } from '../lib/templateCache';
 
 const TO_PDF_ACCEPT =
   '.docx,.doc,.odt,.rtf,.xlsx,.xls,.ods,.csv,.pptx,.ppt,.odp,.html,.htm,.md,.txt,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff';
@@ -153,14 +153,12 @@ export default function FileConverter({
   };
 
   const handleLoadActiveTemplate = async () => {
-    if (!activeTemplate?.id) return;
+    if (!activeTemplate) return;
     setBusy(true);
     setStatus(null);
     try {
-      const res = await fetch(apiUrl(`/api/templates/${activeTemplate.id}/pdf`));
-      if (!res.ok) throw new Error(`Failed to fetch "${activeTemplate.name}"`);
-      const blob = await res.blob();
-      const file = new File([blob], `${activeTemplate.name}.pdf`, { type: 'application/pdf' });
+      const file = await fetchTemplatePdfFile(activeTemplate);
+      if (!file) throw new Error(`Failed to fetch "${activeTemplate.name}". Please upload the PDF directly.`);
       setMode('from_pdf');
       setSelectedFile(file);
       setResult(null);
