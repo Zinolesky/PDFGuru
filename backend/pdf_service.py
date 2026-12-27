@@ -481,12 +481,11 @@ def _adjust_rect_for_label_and_underline(
                 except (TypeError, ValueError):
                     c = 0
                 r, g, b = (c >> 16) & 255, (c >> 8) & 255, c & 255
-                if (
-                    abs(r - 10) <= 4
-                    and abs(g - 23) <= 4
-                    and abs(b - 61) <= 4
-                    and "dejavu" in str(span.get("font") or "").lower()
-                ):
+                is_pdfguru_ink = (
+                    (abs(r - 10) <= 4 and abs(g - 23) <= 4 and abs(b - 61) <= 4)
+                    or (abs(r - 5) <= 4 and abs(g - 15) <= 4 and abs(b - 46) <= 4)
+                )
+                if is_pdfguru_ink and "dejavu" in str(span.get("font") or "").lower():
                     continue
                 bbox = span.get("bbox")
                 if not bbox or len(bbox) != 4:
@@ -682,6 +681,7 @@ def stamp_pdf(
     signature_rotate: int = 0,
     witness_signature_rotate: int = 0,
     passport_smart_crop: bool = True,
+    font_scale: float = 1.0,
 ) -> bytes:
     """
     Universal PDF Stamping Engine:
@@ -757,7 +757,8 @@ def stamp_pdf(
     use_unicode_ttf = bool(UNICODE_FONT_PATH)
     font_obj = pymupdf.Font(fontfile=UNICODE_FONT_PATH) if use_unicode_ttf else pymupdf.Font("helv")
     page_font_names: Dict[int, str] = {}
-    ink_color = (0.04, 0.09, 0.24)
+    ink_color = (0.02, 0.06, 0.18)
+    clamped_font_scale = max(0.75, min(1.6, float(font_scale or 1.0)))
 
     # Pre-pass: clear prior values in target boxes before registering fonts or stamping
     mappings_by_page: Dict[int, List[FieldMapping]] = {}
@@ -856,8 +857,13 @@ def stamp_pdf(
         x = float(mapping.x_pct) * page_w
         y = float(mapping.y_pct) * page_h
         h = float(mapping.height_pct or 0.028) * page_h
-        base_font_size = float(mapping.font_size or 10.0)
-        scaled_font_size = base_font_size * scale_factor
+        if mapping.font_size is not None:
+            base_font_size = float(mapping.font_size)
+        elif mapping.type == "multiline":
+            base_font_size = 11.5
+        else:
+            base_font_size = min(14.0, max(11.5, (h / max(0.5, scale_factor)) * 0.60))
+        scaled_font_size = min(28.0 * scale_factor, base_font_size * clamped_font_scale * scale_factor)
         min_font_size = 5.5 * scale_factor
         align = (getattr(mapping, "align", None) or "left").lower()
 
