@@ -2112,10 +2112,16 @@ def _enrich_field_questions_and_followups(
                 parent_lbl = None
 
             is_followup_prompt = bool(
-                (cur_q and _FOLLOWUP_PROMPT_RE.match(cur_q))
+                (explicit_parent_key and near_cb is not None)
+                or (cur_q and _FOLLOWUP_PROMPT_RE.match(cur_q))
                 or (cur_lbl and _FOLLOWUP_PROMPT_RE.match(cur_lbl))
+                or (trig_match is not None)
                 or (
                     near_cb is not None
+                    and (
+                        left_q is not None
+                        or (abs(near_cb["max_y"] - my) <= 0.012 and mx >= near_cb["max_x"] - 0.02)
+                    )
                     and cur_q
                     and len(cur_q) <= 24
                     and " — " not in cur_q
@@ -2154,6 +2160,96 @@ def _enrich_field_questions_and_followups(
         m["question_text"] = qt_clean or m["label"]
 
     return page_mappings
+
+
+_GENERIC_GEOM_KEY_RE = re.compile(r"^(?:field|text|line|box|input|cell|answer)_?\d*$", re.IGNORECASE)
+
+
+def _reconcile_vision_with_geometry(
+    vision_fields: List[Dict[str, Any]],
+    page_scrape: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """
+    Stage 3.5: Cross-checks Vision detections against Stage 4 deterministic geometry on
+    `digital_flat` pages and recovers obvious missed text/underline fields (e.g. multi-line
+    `Residential Address:` or `Business/Employer's Address:`) without introducing FAQ noise.
+    """
+    if page_scrape.get("page_type") != "digital_flat":
+        return vision_fields
+
+    geom_candidates = _analyze_page_geometry_offline(page_scrape)
+    if not geom_candidates:
+        return vision_fields
+    geom_candidates = _filter_occupied_and_nonfillable_mappings(geom_candidates, page_scrape)
+    if not geom_candidates:
+        return vision_fields
+
+    def _norm_tok(val: Optional[str]) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", (val or "").lower()).strip()
+
+    existing_keys = {_norm_tok(m.get("field_key")) for m in vision_fields if m.get("field_key")}
+    existing_labels = {_norm_tok(m.get("label")) for m in vision_fields if m.get("label")}
+    recovered: List[Dict[str, Any]] = []
+
+    for gm in geom_candidates:
+        if gm.get("type") not in ("text", "multiline"):
+            continue
+        gw = float(gm.get("width_pct") or 0.0)
+        gh = float(gm.get("height_pct") or 0.02)
+        if gw < 0.08:
+            continue
+        fk_raw = str(gm.get("field_key") or "").strip()
+        lbl_raw = str(gm.get("label") or "").strip()
+        if not fk_raw or _GENERIC_GEOM_KEY_RE.match(fk_raw):
+            continue
+        if _norm_tok(fk_raw) in existing_keys or (lbl_raw and _norm_tok(lbl_raw) in existing_labels):
+            continue
+
+        gx0 = float(gm.get("x_pct") or 0.0)
+        gy0 = float(gm.get("y_pct") or 0.0)
+        gx1 = gx0 + gw
+        gy1 = gy0 + gh
+        gcy = gy0 + gh * 0.5
+        g_area = max(1e-6, gw * gh)
+
+        overlaps_existing = False
+        for vm in (*vision_fields, *recovered):
+            vw = float(vm.get("width_pct") or (0.015 if vm.get("type") == "checkbox" else 0.1))
+            vh = float(vm.get("height_pct") or (0.015 if vm.get("type") == "checkbox" else 0.02))
+            vx0 = float(vm.get("x_pct") or 0.0)
+            vy0 = float(vm.get("y_pct") or 0.0)
+            if vm.get("type") == "checkbox":
+                vx0 -= vw * 0.5
+                vy0 -= vh * 0.5
+            vx1 = vx0 + vw
+            vy1 = vy0 + vh
+            vcy = vy0 + vh * 0.5
+
+            h_ov = max(0.0, min(gx1, vx1) - max(gx0, vx0))
+            v_ov = max(0.0, min(gy1, vy1) - max(gy0, vy0))
+            if abs(gcy - vcy) <= 0.018 and h_ov >= 0.03:
+                overlaps_existing = True
+                break
+            inter = h_ov * v_ov
+            if inter > 0:
+                union = g_area + max(1e-6, vw * vh) - inter
+                if (inter / max(1e-6, union)) >= 0.12:
+                    overlaps_existing = True
+                    break
+
+        if overlaps_existing:
+            continue
+
+        gm_copy = dict(gm)
+        gm_copy["detection_source"] = "geometry_reconciled"
+        recovered.append(gm_copy)
+        existing_keys.add(_norm_tok(fk_raw))
+        if lbl_raw:
+            existing_labels.add(_norm_tok(lbl_raw))
+
+    if not recovered:
+        return vision_fields
+    return [*vision_fields, *recovered]
 
 
 def _mapping_reading_order_key(m: Any) -> Tuple[int, int, int, float]:
@@ -2284,8 +2380,9 @@ def analyze_pdf_document(pdf_path: str, use_vision: bool = True) -> Dict[str, An
                     enriched_page = _enrich_field_questions_and_followups(
                         vlist, ps, allow_followup_recovery=True
                     )
+                    reconciled_page = _reconcile_vision_with_geometry(enriched_page, ps)
                     enriched_vision.extend(
-                        _filter_occupied_and_nonfillable_mappings(enriched_page, ps)
+                        _filter_occupied_and_nonfillable_mappings(reconciled_page, ps)
                     )
                 else:
                     enriched_vision.extend(vlist)
