@@ -19,6 +19,11 @@ import {
 } from 'lucide-react';
 import PdfPageCanvas from './PdfPageCanvas';
 import { humanizeFieldKey, slugifyLabel } from '../constants';
+import { apiFetch } from '../lib/apiClient';
+import {
+  parseApiErrorMessage,
+  useTemplatePdfSource,
+} from '../lib/templateCache';
 
 let uidCounter = 1;
 const makeUid = () => `map_${Date.now()}_${uidCounter++}`;
@@ -30,7 +35,12 @@ function withUids(list) {
   }));
 }
 
-export default function TemplateBuilder({ activeTemplate, onTemplatesRefresh }) {
+export default function TemplateBuilder({
+  activeTemplate,
+  onTemplatesRefresh,
+  onUpdateTemplateMappingsLocally,
+  onReanalyzeTemplate,
+}) {
   const [activeTool, setActiveTool] = useState('text'); // 'text' | 'checkbox' | 'image'
   const [pageNumber, setPageNumber] = useState(1);
   const [totalPages, setTotalPages] = useState(activeTemplate?.page_count || 1);
@@ -51,6 +61,8 @@ export default function TemplateBuilder({ activeTemplate, onTemplatesRefresh }) 
 
   const [interaction, setInteraction] = useState(null);
   const surfaceRef = useRef(null);
+  const { pdfUrl: templatePdfUrl, fallbackImageUrl: templateFallbackImageUrl } =
+    useTemplatePdfSource(activeTemplate, pageNumber);
 
   // Sync local state when selected document changes
   useEffect(() => {
@@ -400,17 +412,22 @@ export default function TemplateBuilder({ activeTemplate, onTemplatesRefresh }) 
     setAnalyzing(true);
     setStatusBanner(null);
     try {
-      const res = await fetch(`/api/templates/${activeTemplate.id}/analyze?use_vision=true`, {
-        method: 'POST',
-      });
-      if (!res.ok) throw new Error('Failed to detect fields');
-      const updated = await res.json();
+      let updated;
+      if (onReanalyzeTemplate) {
+        updated = await onReanalyzeTemplate(activeTemplate);
+      } else {
+        const res = await apiFetch(`/api/templates/${activeTemplate.id}/analyze?use_vision=true`, {
+          method: 'POST',
+        });
+        if (!res.ok) throw new Error(await parseApiErrorMessage(res, 'Failed to detect fields'));
+        updated = await res.json();
+        await onTemplatesRefresh(updated.id, updated.pdf_filename);
+      }
       setMappings(withUids(updated.mappings));
       setHistoryPast([]);
       setHistoryFuture([]);
       setHasUnsavedChanges(false);
       setSelectedUid(null);
-      await onTemplatesRefresh(updated.id);
       setStatusBanner({
         type: 'success',
         text: `Detected ${updated.mappings?.length || 0} fields.`,
@@ -450,16 +467,33 @@ export default function TemplateBuilder({ activeTemplate, onTemplatesRefresh }) 
         acroform_field_name: m.acroform_field_name || null,
       }));
 
-      const res = await fetch(`/api/templates/${activeTemplate.id}/mappings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error('Failed to save boxes');
-      const saved = await res.json();
+      let saved = payload;
+      let savedRemotely = false;
+      if (!activeTemplate.isLocalFallback && activeTemplate.id > 0) {
+        const expQs = activeTemplate.pdf_filename
+          ? `?expected_pdf_filename=${encodeURIComponent(activeTemplate.pdf_filename)}`
+          : '';
+        const res = await apiFetch(`/api/templates/${activeTemplate.id}/mappings${expQs}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          saved = await res.json();
+          savedRemotely = true;
+        } else if (res.status !== 404) {
+          throw new Error(await parseApiErrorMessage(res, 'Failed to save boxes'));
+        }
+      }
+
+      if (onUpdateTemplateMappingsLocally) {
+        await onUpdateTemplateMappingsLocally(activeTemplate, saved);
+      }
       setMappings(withUids(saved));
       setHasUnsavedChanges(false);
-      await onTemplatesRefresh(activeTemplate.id);
+      if (savedRemotely && onTemplatesRefresh) {
+        await onTemplatesRefresh(activeTemplate.id, activeTemplate.pdf_filename);
+      }
       setStatusBanner({
         type: 'success',
         text: `Saved ${saved.length} boxes.`,
@@ -641,8 +675,8 @@ export default function TemplateBuilder({ activeTemplate, onTemplatesRefresh }) 
           >
             <div className="cursor-crosshair">
               <PdfPageCanvas
-                pdfUrl={`/api/templates/${activeTemplate.id}/pdf`}
-                fallbackImageUrl={`/api/templates/${activeTemplate.id}/page-image/${pageNumber}`}
+                pdfUrl={templatePdfUrl}
+                fallbackImageUrl={templateFallbackImageUrl}
                 pageNumber={pageNumber}
                 zoom={zoom}
                 touchNone

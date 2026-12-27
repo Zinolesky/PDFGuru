@@ -10,6 +10,11 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import { apiFetch } from '../lib/apiClient';
+import {
+  getCachedTemplate,
+  updateCachedTemplateScraped,
+} from '../lib/templateCache';
 
 const PAGE_TYPE_LABELS = {
   acroform: 'Interactive PDF',
@@ -36,12 +41,31 @@ export default function ScrapedDataView({ activeTemplate, onOpenMapper }) {
     setRawOpenPages({});
     (async () => {
       try {
-        const res = await fetch(`/api/templates/${activeTemplate.id}/scraped-content`);
+        if (activeTemplate.isLocalFallback || activeTemplate.id < 0) {
+          const cached = await getCachedTemplate(activeTemplate.pdf_filename);
+          if (!cancelled) {
+            setScrapedData(cached?.scrapedContent || null);
+          }
+          return;
+        }
+        const res = await apiFetch(`/api/templates/${activeTemplate.id}/scraped-content`);
         if (res.ok && !cancelled) {
-          setScrapedData(await res.json());
+          const data = await res.json();
+          setScrapedData(data);
+          if (activeTemplate.pdf_filename) {
+            updateCachedTemplateScraped(activeTemplate.pdf_filename, data);
+          }
+        } else if (!cancelled && activeTemplate.pdf_filename) {
+          const cached = await getCachedTemplate(activeTemplate.pdf_filename);
+          setScrapedData(cached?.scrapedContent || null);
         }
       } catch {
-        if (!cancelled) setScrapedData(null);
+        if (!cancelled) {
+          const cached = activeTemplate.pdf_filename
+            ? await getCachedTemplate(activeTemplate.pdf_filename)
+            : null;
+          setScrapedData(cached?.scrapedContent || null);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }

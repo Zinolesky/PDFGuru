@@ -23,6 +23,7 @@ import {
   humanizeFieldKey,
   isSignatureLikeKey,
 } from '../constants';
+import { useTemplatePdfSource } from '../lib/templateCache';
 
 const ZOOM_LEVELS = [1, 1.5, 2];
 
@@ -87,6 +88,8 @@ export default function PdfPreviewPane({
   const [surfaceWidthPx, setSurfaceWidthPx] = useState(520);
 
   const surfaceWrapRef = useRef(null);
+  const { pdfUrl: templatePdfUrl, fallbackImageUrl: templateFallbackImageUrl } =
+    useTemplatePdfSource(activeTemplate, previewPage);
 
   const activeMappingsList = draftMappings.length
     ? draftMappings
@@ -686,8 +689,8 @@ export default function PdfPreviewPane({
           }}
         >
           <PdfPageCanvas
-            pdfUrl={`/api/templates/${activeTemplate.id}/pdf`}
-            fallbackImageUrl={`/api/templates/${activeTemplate.id}/page-image/${previewPage}`}
+            pdfUrl={templatePdfUrl}
+            fallbackImageUrl={templateFallbackImageUrl}
             pageNumber={previewPage}
             zoom={adjustMode ? zoom : 1}
             touchNone={adjustMode}
