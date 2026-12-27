@@ -2,6 +2,16 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { uploadPresigned } from '@vercel/blob/client';
 import { apiFetch, DIRECT_UPLOAD_THRESHOLD_BYTES } from './lib/apiClient';
 import {
+  deleteCachedTemplate,
+  fetchTemplatePdfFile,
+  listCachedTemplates,
+  migrateTemplateDraft,
+  parseApiErrorMessage,
+  saveCachedTemplate,
+  updateCachedTemplateMappings,
+  updateCachedTemplateScraped,
+} from './lib/templateCache';
+import {
   FileUp,
   Plus,
   Smartphone,
@@ -30,26 +40,86 @@ export default function App() {
 
   const activeTemplate =
     templates.find((t) => t.id === Number(selectedTemplateId)) || templates[0] || null;
+  const templatesRef = useRef([]);
+  const selectedFilenameRef = useRef(null);
 
-  const fetchTemplates = useCallback(async (preferredId = null) => {
+  useEffect(() => {
+    templatesRef.current = templates;
+  }, [templates]);
+
+  useEffect(() => {
+    selectedFilenameRef.current = activeTemplate?.pdf_filename || null;
+  }, [activeTemplate?.pdf_filename]);
+
+  const fetchTemplates = useCallback(async (preferredId = null, preferredFilename = null) => {
+    let serverTemplates = null;
     try {
       const res = await apiFetch('/api/templates');
-      if (!res.ok) return;
-      const data = await res.json();
-      setTemplates(data);
-      if (preferredId && data.some((t) => t.id === preferredId)) {
-        setSelectedTemplateId(preferredId);
-      } else {
-        setSelectedTemplateId((prev) => {
-          if (prev && data.some((t) => t.id === prev)) return prev;
-          return data.length > 0 ? data[0].id : null;
-        });
+      if (res.ok) {
+        serverTemplates = await res.json();
       }
     } catch (err) {
       console.error('Failed to fetch templates:', err);
-    } finally {
-      setLoadingTemplates(false);
     }
+
+    let cachedList = [];
+    try {
+      cachedList = await listCachedTemplates();
+    } catch {
+      cachedList = [];
+    }
+
+    const baseServer = Array.isArray(serverTemplates) ? serverTemplates : [];
+    const serverByFn = new Set();
+    baseServer.forEach((t) => {
+      if (t?.pdf_filename) {
+        serverByFn.add(t.pdf_filename);
+        // Sync server metadata into cache without wiping stored pdfBlob/scrapedContent
+        saveCachedTemplate(t);
+      }
+    });
+
+    const localFallbacks = cachedList
+      .filter((c) => c?.pdf_filename && !serverByFn.has(c.pdf_filename))
+      .map((c) => ({
+        id: c.localId,
+        name: c.name,
+        pdf_filename: c.pdf_filename,
+        blob_url: c.blob_url || null,
+        blob_pathname: c.blob_pathname || null,
+        page_count: c.page_count || 1,
+        analysis_method: c.analysis_method || 'manual',
+        analysis_summary: c.analysis_summary || null,
+        created_at: c.created_at,
+        mappings: Array.isArray(c.mappings) ? c.mappings : [],
+        isLocalFallback: true,
+      }));
+
+    // Preserve previous selection if backend request briefly failed and returned null
+    const merged =
+      serverTemplates === null && localFallbacks.length === 0
+        ? templatesRef.current
+        : [...baseServer, ...localFallbacks];
+
+    setTemplates(merged);
+
+    if (preferredId != null && merged.some((t) => t.id === preferredId)) {
+      setSelectedTemplateId(preferredId);
+    } else if (preferredFilename && merged.some((t) => t.pdf_filename === preferredFilename)) {
+      const match = merged.find((t) => t.pdf_filename === preferredFilename);
+      setSelectedTemplateId(match.id);
+    } else {
+      setSelectedTemplateId((prev) => {
+        if (prev != null && merged.some((t) => t.id === prev)) return prev;
+        const prevFn = selectedFilenameRef.current;
+        if (prevFn) {
+          const byFn = merged.find((t) => t.pdf_filename === prevFn);
+          if (byFn) return byFn.id;
+        }
+        return merged.length > 0 ? merged[0].id : null;
+      });
+    }
+    setLoadingTemplates(false);
   }, []);
 
   useEffect(() => {
@@ -68,6 +138,93 @@ export default function App() {
     const t = setTimeout(() => setAppNotice(null), 5000);
     return () => clearTimeout(t);
   }, [appNotice]);
+
+  const uploadPdfToBackend = useCallback(async (file) => {
+    let res;
+
+    const uploadMultipartFallback = async () => {
+      const uploadOnce = async (useVisionFlag) => {
+        const fd = new FormData();
+        fd.append('auto_analyze', 'true');
+        fd.append('use_vision', useVisionFlag ? 'true' : 'false');
+        fd.append('pdf_file', file);
+        return apiFetch('/api/templates', {
+          method: 'POST',
+          body: fd,
+        });
+      };
+
+      let r = await uploadOnce(true);
+      if (r.status === 504 || r.status === 502) {
+        r = await uploadOnce(false);
+      }
+      return r;
+    };
+
+    if (file.size > DIRECT_UPLOAD_THRESHOLD_BYTES) {
+      let blob = null;
+      try {
+        blob = await uploadPresigned(file.name, file, {
+          access: 'private',
+          handleUploadUrl: '/api/blob-upload',
+        });
+      } catch (blobErr) {
+        const isLocalhost =
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1';
+        if (isLocalhost) {
+          res = await uploadMultipartFallback();
+        } else {
+          throw blobErr;
+        }
+      }
+
+      if (blob) {
+        const ingestFromBlob = async (useVisionFlag) =>
+          apiFetch('/api/templates/from-blob', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              blob_url: blob.url,
+              blob_pathname: blob.pathname,
+              filename: file.name,
+              auto_analyze: true,
+              use_vision: useVisionFlag,
+            }),
+          });
+
+        res = await ingestFromBlob(true);
+        if (res.status === 504 || res.status === 502) {
+          res = await ingestFromBlob(false);
+        }
+      }
+    } else {
+      res = await uploadMultipartFallback();
+    }
+
+    if (!res.ok) {
+      const fallback =
+        res.status === 413
+          ? 'PDF exceeds upload size limit. Please ensure Vercel Blob is configured or reduce the file size.'
+          : `Failed to upload PDF (HTTP ${res.status})`;
+      throw new Error(await parseApiErrorMessage(res, fallback));
+    }
+
+    const created = await res.json();
+    await saveCachedTemplate(created, file);
+
+    // Non-blocking cache warm for Scraped Data tab
+    if (created?.id > 0 && created?.pdf_filename) {
+      apiFetch(`/api/templates/${created.id}/scraped-content`)
+        .then((sr) => (sr.ok ? sr.json() : null))
+        .then((scraped) => {
+          if (scraped) updateCachedTemplateScraped(created.pdf_filename, scraped);
+        })
+        .catch(() => {});
+    }
+
+    return created;
+  }, []);
 
   const handleUploadPdf = useCallback(
     async (file) => {
@@ -89,85 +246,8 @@ export default function App() {
       setUploadingPdf(true);
       setAppNotice(null);
       try {
-        let res;
-
-        const uploadMultipartFallback = async () => {
-          const uploadOnce = async (useVisionFlag) => {
-            const fd = new FormData();
-            fd.append('auto_analyze', 'true');
-            fd.append('use_vision', useVisionFlag ? 'true' : 'false');
-            fd.append('pdf_file', file);
-            return apiFetch('/api/templates', {
-              method: 'POST',
-              body: fd,
-            });
-          };
-
-          let r = await uploadOnce(true);
-          // If Vercel Serverless hits a 504 timeout on a large multi-page Vision scan, automatically retry with fast offline geometry/AcroForm
-          if (r.status === 504 || r.status === 502) {
-            r = await uploadOnce(false);
-          }
-          return r;
-        };
-
-        if (file.size > DIRECT_UPLOAD_THRESHOLD_BYTES) {
-          let blob = null;
-          try {
-            blob = await uploadPresigned(file.name, file, {
-              access: 'private',
-              handleUploadUrl: '/api/blob-upload',
-            });
-          } catch (blobErr) {
-            const isLocalhost =
-              window.location.hostname === 'localhost' ||
-              window.location.hostname === '127.0.0.1';
-            if (isLocalhost) {
-              // Local Vite + FastAPI dev has no Node /api/blob-upload route and no 4.5 MB limit
-              res = await uploadMultipartFallback();
-            } else {
-              throw blobErr;
-            }
-          }
-
-          if (blob) {
-            const ingestFromBlob = async (useVisionFlag) =>
-              apiFetch('/api/templates/from-blob', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  blob_url: blob.url,
-                  blob_pathname: blob.pathname,
-                  filename: file.name,
-                  auto_analyze: true,
-                  use_vision: useVisionFlag,
-                }),
-              });
-
-            res = await ingestFromBlob(true);
-            if (res.status === 504 || res.status === 502) {
-              res = await ingestFromBlob(false);
-            }
-          }
-        } else {
-          res = await uploadMultipartFallback();
-        }
-
-        if (!res.ok) {
-          let detail =
-            res.status === 413
-              ? 'PDF exceeds upload size limit. Please ensure Vercel Blob is configured or reduce the file size.'
-              : `Failed to upload PDF (HTTP ${res.status})`;
-          try {
-            const err = await res.json();
-            detail = err.detail || detail;
-          } catch {
-            // ignore JSON parse errors
-          }
-          throw new Error(detail);
-        }
-        const created = await res.json();
-        await fetchTemplates(created.id);
+        const created = await uploadPdfToBackend(file);
+        await fetchTemplates(created.id, created.pdf_filename);
         setSelectedTemplateId(created.id);
         setAppNotice({
           type: 'success',
@@ -179,17 +259,91 @@ export default function App() {
         setUploadingPdf(false);
       }
     },
-    [fetchTemplates]
+    [fetchTemplates, uploadPdfToBackend]
+  );
+
+  const handleUpdateTemplateMappingsLocally = useCallback(async (template, nextMappings) => {
+    if (!template) return;
+    const safeMappings = Array.isArray(nextMappings) ? nextMappings.map((m) => ({ ...m })) : [];
+    if (template.pdf_filename) {
+      await updateCachedTemplateMappings(template.pdf_filename, safeMappings);
+    }
+    setTemplates((prev) =>
+      prev.map((t) =>
+        (template.pdf_filename && t.pdf_filename === template.pdf_filename) || t.id === template.id
+          ? { ...t, mappings: safeMappings }
+          : t
+      )
+    );
+  }, []);
+
+  const handleReanalyzeTemplate = useCallback(
+    async (template) => {
+      if (!template) throw new Error('No document selected.');
+
+      if (!template.isLocalFallback && template.id > 0) {
+        const expQs = template.pdf_filename
+          ? `&expected_pdf_filename=${encodeURIComponent(template.pdf_filename)}`
+          : '';
+        const res = await apiFetch(`/api/templates/${template.id}/analyze?use_vision=true${expQs}`, {
+          method: 'POST',
+        });
+        if (res.ok) {
+          const updated = await res.json();
+          await saveCachedTemplate(updated);
+          if (updated?.id > 0 && updated?.pdf_filename) {
+            apiFetch(`/api/templates/${updated.id}/scraped-content`)
+              .then((sr) => (sr.ok ? sr.json() : null))
+              .then((scraped) => {
+                if (scraped) updateCachedTemplateScraped(updated.pdf_filename, scraped);
+              })
+              .catch(() => {});
+          }
+          await fetchTemplates(updated.id, updated.pdf_filename);
+          return updated;
+        }
+        if (res.status !== 404) {
+          throw new Error(await parseApiErrorMessage(res, 'Failed to re-scan PDF fields'));
+        }
+      }
+
+      // Container restarted or local-only template -> transparently re-upload from cache/Blob
+      const pdfFile = await fetchTemplatePdfFile(template);
+      if (!pdfFile) {
+        throw new Error(
+          'This document expired on the server and no local copy was found. Please re-upload the PDF (your filled answers are preserved).'
+        );
+      }
+      const created = await uploadPdfToBackend(pdfFile);
+      migrateTemplateDraft(template, created);
+      if (template.pdf_filename && template.pdf_filename !== created.pdf_filename) {
+        await deleteCachedTemplate(template.pdf_filename);
+      }
+      await fetchTemplates(created.id, created.pdf_filename);
+      setSelectedTemplateId(created.id);
+      return created;
+    },
+    [fetchTemplates, uploadPdfToBackend]
   );
 
   const handleDeleteTemplate = useCallback(
     async (templateId) => {
+      const target = templatesRef.current.find((t) => t.id === templateId);
       try {
-        const res = await apiFetch(`/api/templates/${templateId}`, { method: 'DELETE' });
-        if (res.ok) {
-          await fetchTemplates();
-          setAppNotice({ type: 'success', text: 'Document deleted.' });
+        if (target?.pdf_filename) {
+          await deleteCachedTemplate(target.pdf_filename);
         }
+        if (!target?.isLocalFallback && templateId > 0) {
+          const expQs = target?.pdf_filename
+            ? `?expected_pdf_filename=${encodeURIComponent(target.pdf_filename)}`
+            : '';
+          const res = await apiFetch(`/api/templates/${templateId}${expQs}`, { method: 'DELETE' });
+          if (!res.ok && res.status !== 404) {
+            throw new Error(await parseApiErrorMessage(res, 'Failed to delete document'));
+          }
+        }
+        await fetchTemplates();
+        setAppNotice({ type: 'success', text: 'Document deleted.' });
       } catch (err) {
         setAppNotice({ type: 'error', text: `Failed to delete document: ${err.message}` });
       }
@@ -498,11 +652,15 @@ export default function App() {
             onTemplatesRefresh={fetchTemplates}
             onDeleteTemplate={handleDeleteTemplate}
             onOpenMapper={() => setActiveTab('builder')}
+            onUpdateTemplateMappingsLocally={handleUpdateTemplateMappingsLocally}
+            onReanalyzeTemplate={handleReanalyzeTemplate}
           />
         ) : (
           <TemplateBuilder
             activeTemplate={activeTemplate}
             onTemplatesRefresh={fetchTemplates}
+            onUpdateTemplateMappingsLocally={handleUpdateTemplateMappingsLocally}
+            onReanalyzeTemplate={handleReanalyzeTemplate}
           />
         )}
       </main>
