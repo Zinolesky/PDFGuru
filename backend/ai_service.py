@@ -1,3 +1,4 @@
+import difflib
 import json
 import os
 import re
@@ -61,6 +62,22 @@ def _normalize_checkbox_option(raw_val: str, options: List[str]) -> str:
         for opt in options:
             if opt.lower() == "female":
                 return opt
+
+    # Typo-tolerant match for long option labels (guarding digit sequences so "6 Months" != "18 Months")
+    if len(val_comp) >= 6:
+        val_digits = re.findall(r"\d+", val_comp)
+        best_opt: Optional[str] = None
+        best_ratio = 0.0
+        for opt in options:
+            opt_comp = _compact_token(opt)
+            if len(opt_comp) < 6 or re.findall(r"\d+", opt_comp) != val_digits:
+                continue
+            ratio = difflib.SequenceMatcher(None, val_comp, opt_comp).ratio()
+            if ratio >= 0.86 and ratio > best_ratio:
+                best_ratio = ratio
+                best_opt = opt
+        if best_opt is not None:
+            return best_opt
 
     return val_clean
 
