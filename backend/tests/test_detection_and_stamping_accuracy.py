@@ -337,3 +337,120 @@ def test_stamp_pdf_sits_above_underline_and_avoids_overlapping_address_label():
         assert addr_span["bbox"][0] >= addr_lbl_x1
     finally:
         out_doc.close()
+
+
+def test_smart_default_font_size_and_font_scale_parameter():
+    from pdf_scraper import _is_pdfguru_stamped_span
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((35, 110), "Name:", fontsize=10, fontname="helv")
+    page.draw_rect(pymupdf.Rect(100, 92, 420, 116), color=(0.5, 0.5, 0.5), fill=(0.95, 0.98, 1.0))
+
+    # Leave font_size=None so smart default kicks in (24pt box * 0.60 = 14.0pt capped)
+    mappings = [
+        FieldMapping(
+            page_number=1,
+            field_key="full_name",
+            type="text",
+            x_pct=100 / 595,
+            y_pct=92 / 842,
+            width_pct=320 / 595,
+            height_pct=24 / 842,
+            font_size=None,
+        )
+    ]
+
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "smart_fs.pdf")
+        doc.save(p)
+        doc.close()
+
+        normal_bytes = stamp_pdf(p, mappings, {"full_name": "CYNTHIA"}, font_scale=1.0)
+        large_bytes = stamp_pdf(p, mappings, {"full_name": "CYNTHIA"}, font_scale=1.35)
+
+    def _first_cynthia_span(pdf_b: bytes):
+        d = pymupdf.open(stream=pdf_b, filetype="pdf")
+        try:
+            for b in d[0].get_text("dict")["blocks"]:
+                if b.get("type") != 0:
+                    continue
+                for ln in b.get("lines", []):
+                    for s in ln.get("spans", []):
+                        if "CYNTHIA" in s.get("text", ""):
+                            return s
+        finally:
+            d.close()
+        return None
+
+    sp_norm = _first_cynthia_span(normal_bytes)
+    sp_large = _first_cynthia_span(large_bytes)
+    assert sp_norm is not None and sp_large is not None
+    assert sp_norm["size"] >= 11.5
+    assert sp_large["size"] > sp_norm["size"] * 1.25
+    assert _is_pdfguru_stamped_span(sp_norm, has_pdfguru_font=True) is True
+
+
+def test_generate_pdf_accepts_font_scale_form_field():
+    import json
+    from fastapi.testclient import TestClient
+    import main
+
+    main.SQLModel.metadata.create_all(main.engine)
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.draw_rect(pymupdf.Rect(100, 92, 420, 118), color=(0.5, 0.5, 0.5), fill=(1, 1, 1))
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    mappings = [
+        {
+            "type": "text",
+            "field_key": "cid",
+            "label": "CID",
+            "page_number": 1,
+            "x_pct": 100 / 595,
+            "y_pct": 92 / 842,
+            "width_pct": 320 / 595,
+            "height_pct": 26 / 842,
+            "font_size": 12.0,
+        }
+    ]
+    with TestClient(main.app) as client:
+        r_norm = client.post(
+            "/api/generate-pdf",
+            files={"pdf_file": ("fs.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "template_id": "999997",
+                "form_data": json.dumps({"cid": "44106899"}),
+                "mappings_json": json.dumps(mappings),
+                "font_scale": "1.0",
+            },
+        )
+        r_xl = client.post(
+            "/api/generate-pdf",
+            files={"pdf_file": ("fs.pdf", pdf_bytes, "application/pdf")},
+            data={
+                "template_id": "999997",
+                "form_data": json.dumps({"cid": "44106899"}),
+                "mappings_json": json.dumps(mappings),
+                "font_scale": "1.4",
+            },
+        )
+    assert r_norm.status_code == 200 and r_xl.status_code == 200
+
+    def _cid_size(raw: bytes) -> float:
+        d = pymupdf.open(stream=raw, filetype="pdf")
+        try:
+            for b in d[0].get_text("dict")["blocks"]:
+                if b.get("type") != 0:
+                    continue
+                for ln in b.get("lines", []):
+                    for s in ln.get("spans", []):
+                        if "44106899" in s.get("text", ""):
+                            return float(s["size"])
+        finally:
+            d.close()
+        return 0.0
+
+    assert _cid_size(r_xl.content) > _cid_size(r_norm.content) * 1.25
