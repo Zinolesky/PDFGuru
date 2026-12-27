@@ -17,15 +17,29 @@ import {
   formatDictionaryText,
   isSignatureLikeKey,
 } from '../constants';
-import { apiFetch, fetchBlobOrDirectResponse } from '../lib/apiClient';
-
-const DRAFT_PREFIX = 'pdfguru_draft_v3_';
+import { uploadPresigned } from '@vercel/blob/client';
+import {
+  API_BASE,
+  apiFetch,
+  DIRECT_UPLOAD_THRESHOLD_BYTES,
+  fetchBlobOrDirectResponse,
+} from '../lib/apiClient';
+import {
+  clearTemplateDraft,
+  fetchTemplatePdfFile,
+  parseApiErrorMessage,
+  readTemplateDraft,
+  updateCachedTemplateBlobMeta,
+  writeTemplateDraft,
+} from '../lib/templateCache';
 
 export default function FormFiller({
   activeTemplate,
   onTemplatesRefresh,
   onDeleteTemplate,
   onOpenMapper,
+  onUpdateTemplateMappingsLocally,
+  onReanalyzeTemplate,
 }) {
   const localFallbackSpec = useMemo(
     () => buildDocumentDictionarySpec(activeTemplate),
@@ -35,13 +49,13 @@ export default function FormFiller({
 
   useEffect(() => {
     let cancelled = false;
-    if (!activeTemplate?.id) {
+    if (!activeTemplate?.id || activeTemplate.isLocalFallback || activeTemplate.id < 0) {
       setServerSpec(null);
       return undefined;
     }
     (async () => {
       try {
-        const res = await fetch(`/api/templates/${activeTemplate.id}/dictionary-format`);
+        const res = await apiFetch(`/api/templates/${activeTemplate.id}/dictionary-format`);
         if (res.ok && !cancelled) {
           const data = await res.json();
           const nonImageFields = (data.fields || []).filter((f) => f.type !== 'image');
@@ -143,20 +157,8 @@ export default function FormFiller({
 
   // Restore saved localStorage draft whenever active template changes
   useEffect(() => {
-    if (!activeTemplate?.id) return;
-    const draftKey = `${DRAFT_PREFIX}${activeTemplate.id}`;
-    let restored = {};
-    try {
-      const raw = localStorage.getItem(draftKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          restored = parsed;
-        }
-      }
-    } catch {
-      restored = {};
-    }
+    if (!activeTemplate) return;
+    const restored = readTemplateDraft(activeTemplate);
     setFormData(restored);
     setPreviewPage(mappedPages[0] || 1);
     setGeneratedPdfUrl((prev) => {
@@ -167,7 +169,7 @@ export default function FormFiller({
     setParserInfo(null);
     setRemovedUndo(null);
     setLeftTab((activeTemplate.mappings?.length || 0) === 0 ? 'scraped' : 'fill');
-  }, [activeTemplate?.id]);
+  }, [activeTemplate?.pdf_filename, activeTemplate?.id]);
 
   // Keep pasteTarget valid for the active document's image slots
   useEffect(() => {
@@ -188,21 +190,9 @@ export default function FormFiller({
 
   // Auto-save draft per template
   useEffect(() => {
-    if (!activeTemplate?.id) return;
-    const draftKey = `${DRAFT_PREFIX}${activeTemplate.id}`;
-    try {
-      const hasAny = Object.values(formData).some(
-        (v) => v !== null && v !== undefined && String(v).trim() !== ''
-      );
-      if (hasAny) {
-        localStorage.setItem(draftKey, JSON.stringify(formData));
-      } else {
-        localStorage.removeItem(draftKey);
-      }
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [activeTemplate?.id, formData]);
+    if (!activeTemplate) return;
+    writeTemplateDraft(activeTemplate, formData);
+  }, [activeTemplate?.pdf_filename, activeTemplate?.id, formData]);
 
   const handleMediaFileChange = useCallback((slotKey, file) => {
     setMediaSlots((prev) => {
@@ -345,13 +335,18 @@ export default function FormFiller({
     setReanalyzing(true);
     setStatusMessage(null);
     try {
-      const res = await fetch(`/api/templates/${activeTemplate.id}/analyze?use_vision=true`, {
-        method: 'POST',
-      });
-      if (!res.ok) throw new Error('Failed to re-scan PDF fields');
-      const updated = await res.json();
-      if (onTemplatesRefresh) {
-        await onTemplatesRefresh(updated.id);
+      let updated;
+      if (onReanalyzeTemplate) {
+        updated = await onReanalyzeTemplate(activeTemplate);
+      } else {
+        const res = await apiFetch(`/api/templates/${activeTemplate.id}/analyze?use_vision=true`, {
+          method: 'POST',
+        });
+        if (!res.ok) throw new Error(await parseApiErrorMessage(res, 'Failed to re-scan PDF fields'));
+        updated = await res.json();
+        if (onTemplatesRefresh) {
+          await onTemplatesRefresh(updated.id, updated.pdf_filename);
+        }
       }
       setStatusMessage({
         type: 'success',
@@ -433,7 +428,7 @@ export default function FormFiller({
     setParsing(true);
     setStatusMessage(null);
     try {
-      const res = await fetch('/api/parse-dictionary', {
+      const res = await apiFetch('/api/parse-dictionary', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -490,8 +485,8 @@ export default function FormFiller({
   const handleClearForm = () => {
     setFormData({});
     Object.keys(mediaSlots).forEach((k) => handleClearSlot(k));
-    if (activeTemplate?.id) {
-      localStorage.removeItem(`${DRAFT_PREFIX}${activeTemplate.id}`);
+    if (activeTemplate) {
+      clearTemplateDraft(activeTemplate);
     }
     setStatusMessage({ type: 'info', text: 'Cleared form.' });
   };
@@ -511,50 +506,107 @@ export default function FormFiller({
     setGeneratingPdf(true);
     setStatusMessage(null);
     try {
-      const multipart = new FormData();
-      multipart.append('template_id', String(activeTemplate.id));
-      multipart.append('form_data', JSON.stringify(formData));
+      const sourceMappings = Array.isArray(overrideMappings)
+        ? overrideMappings
+        : draftMappings.length
+          ? draftMappings
+          : activeTemplate.mappings || [];
 
-      const sourceMappings = Array.isArray(overrideMappings) ? overrideMappings : draftMappings;
-      if (Array.isArray(overrideMappings) || hasPositionEdits) {
-        const overrides = {};
-        sourceMappings.forEach((m) => {
-          if (m.id != null) {
-            overrides[String(m.id)] = {
-              x_pct: m.x_pct,
-              y_pct: m.y_pct,
-              width_pct: m.width_pct ?? null,
-              height_pct: m.height_pct ?? null,
-              font_size: m.font_size ?? null,
-              page_number: m.page_number || 1,
-            };
-          }
-        });
-        if (Object.keys(overrides).length > 0) {
-          multipart.append('mapping_overrides', JSON.stringify(overrides));
+      const sendGenerateRequest = async (statelessMode) => {
+        const multipart = new FormData();
+        multipart.append('form_data', JSON.stringify(formData));
+        if (activeTemplate.pdf_filename) {
+          multipart.append('expected_pdf_filename', activeTemplate.pdf_filename);
         }
+        if (activeTemplate.name) {
+          multipart.append('document_name', activeTemplate.name);
+        }
+
+        const slotsMeta = {};
+        Object.entries(mediaSlots).forEach(([slotKey, cfg]) => {
+          if (!cfg?.file) return;
+          multipart.append(`image_slot__${slotKey}`, cfg.file);
+          slotsMeta[slotKey] = {
+            mode: cfg.mode || (isSignatureLikeKey(slotKey) ? 'signature' : 'photo'),
+            rotate_deg: cfg.rotateDeg || 0,
+            threshold: cfg.threshold ?? 205,
+            smart_crop: cfg.smartCrop ?? true,
+          };
+        });
+        multipart.append('image_slots_meta', JSON.stringify(slotsMeta));
+
+        if (!statelessMode) {
+          multipart.append('template_id', String(activeTemplate.id));
+          if (Array.isArray(overrideMappings) || hasPositionEdits) {
+            const overrides = {};
+            sourceMappings.forEach((m) => {
+              if (m.id != null) {
+                overrides[String(m.id)] = {
+                  x_pct: m.x_pct,
+                  y_pct: m.y_pct,
+                  width_pct: m.width_pct ?? null,
+                  height_pct: m.height_pct ?? null,
+                  font_size: m.font_size ?? null,
+                  page_number: m.page_number || 1,
+                };
+              }
+            });
+            if (Object.keys(overrides).length > 0) {
+              multipart.append('mapping_overrides', JSON.stringify(overrides));
+            }
+          }
+        } else {
+          multipart.append(
+            'mappings_json',
+            JSON.stringify(_serializeMappingsPayload(sourceMappings))
+          );
+          if (activeTemplate.blob_url) {
+            multipart.append('blob_url', activeTemplate.blob_url);
+          } else {
+            const pdfFile = await fetchTemplatePdfFile(activeTemplate);
+            if (!pdfFile) {
+              throw new Error(
+                "This document's temporary server session expired and no local copy was cached. Please re-upload the PDF (your filled answers are saved) and try again."
+              );
+            }
+            const isLocalhost =
+              typeof window !== 'undefined' &&
+              (window.location.hostname === 'localhost' ||
+                window.location.hostname === '127.0.0.1');
+            if (pdfFile.size > DIRECT_UPLOAD_THRESHOLD_BYTES && !isLocalhost && !API_BASE) {
+              const blob = await uploadPresigned(pdfFile.name, pdfFile, {
+                access: 'private',
+                handleUploadUrl: '/api/blob-upload',
+              });
+              if (activeTemplate.pdf_filename) {
+                await updateCachedTemplateBlobMeta(
+                  activeTemplate.pdf_filename,
+                  blob.url,
+                  blob.pathname
+                );
+              }
+              multipart.append('blob_url', blob.url);
+            } else {
+              multipart.append('pdf_file', pdfFile);
+            }
+          }
+        }
+
+        return apiFetch('/api/generate-pdf', {
+          method: 'POST',
+          body: multipart,
+        });
+      };
+
+      const startStateless = Boolean(activeTemplate.isLocalFallback || activeTemplate.id < 0);
+      let res = await sendGenerateRequest(startStateless);
+      if (!startStateless && res.status === 404) {
+        // Container restarted/rotated -> seamlessly retry with stateless PDF + mappings fallback
+        res = await sendGenerateRequest(true);
       }
 
-      const slotsMeta = {};
-      Object.entries(mediaSlots).forEach(([slotKey, cfg]) => {
-        if (!cfg?.file) return;
-        multipart.append(`image_slot__${slotKey}`, cfg.file);
-        slotsMeta[slotKey] = {
-          mode: cfg.mode || (isSignatureLikeKey(slotKey) ? 'signature' : 'photo'),
-          rotate_deg: cfg.rotateDeg || 0,
-          threshold: cfg.threshold ?? 205,
-          smart_crop: cfg.smartCrop ?? true,
-        };
-      });
-      multipart.append('image_slots_meta', JSON.stringify(slotsMeta));
-
-      const res = await apiFetch('/api/generate-pdf', {
-        method: 'POST',
-        body: multipart,
-      });
       if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(errText || 'Failed to create PDF');
+        throw new Error(await parseApiErrorMessage(res, 'Failed to create PDF'));
       }
       const { blob: pdfBlob } = await fetchBlobOrDirectResponse(res);
       setGeneratedPdfUrl((prev) => {
@@ -601,23 +653,46 @@ export default function FormFiller({
       acroform_field_name: m.acroform_field_name || null,
     }));
 
+  const _saveMappingsWithFallback = async (templateObj, serializedPayload) => {
+    const expQs = templateObj?.pdf_filename
+      ? `?expected_pdf_filename=${encodeURIComponent(templateObj.pdf_filename)}`
+      : '';
+    if (!templateObj?.isLocalFallback && templateObj?.id > 0) {
+      const res = await apiFetch(`/api/templates/${templateObj.id}/mappings${expQs}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(serializedPayload),
+      });
+      if (res.ok) {
+        const savedList = await res.json();
+        if (onUpdateTemplateMappingsLocally) {
+          await onUpdateTemplateMappingsLocally(templateObj, savedList);
+        }
+        if (onTemplatesRefresh) {
+          await onTemplatesRefresh(templateObj.id, templateObj.pdf_filename);
+        }
+        return savedList;
+      }
+      if (res.status !== 404) {
+        throw new Error(await parseApiErrorMessage(res, 'Failed to save mappings'));
+      }
+    }
+    if (onUpdateTemplateMappingsLocally) {
+      await onUpdateTemplateMappingsLocally(templateObj, serializedPayload);
+    }
+    return serializedPayload;
+  };
+
   const handleRemoveField = async (fieldKey, fieldLabel = null) => {
     if (!activeTemplate?.id || !fieldKey) return;
     const prevMappings = activeTemplate.mappings ? activeTemplate.mappings.map((m) => ({ ...m })) : [];
     const nextMappings = prevMappings.filter((m) => m.field_key !== fieldKey);
     if (nextMappings.length === prevMappings.length) return;
     try {
-      const res = await apiFetch(`/api/templates/${activeTemplate.id}/mappings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(_serializeMappingsPayload(nextMappings)),
-      });
-      if (!res.ok) throw new Error('Failed to remove field');
-      if (onTemplatesRefresh) {
-        await onTemplatesRefresh(activeTemplate.id);
-      }
+      await _saveMappingsWithFallback(activeTemplate, _serializeMappingsPayload(nextMappings));
       setRemovedUndo({
         templateId: activeTemplate.id,
+        templateSnapshot: activeTemplate,
         mappings: prevMappings,
         label: fieldLabel || fieldKey,
       });
@@ -631,19 +706,11 @@ export default function FormFiller({
   };
 
   const handleUndoRemoveField = async () => {
-    if (!removedUndo?.templateId || !removedUndo?.mappings) return;
-    const { templateId, mappings } = removedUndo;
+    if (!removedUndo?.templateSnapshot || !removedUndo?.mappings) return;
+    const { templateSnapshot, mappings } = removedUndo;
     try {
-      const res = await apiFetch(`/api/templates/${templateId}/mappings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(_serializeMappingsPayload(mappings)),
-      });
-      if (!res.ok) throw new Error('Failed to restore removed field');
+      await _saveMappingsWithFallback(templateSnapshot, _serializeMappingsPayload(mappings));
       setRemovedUndo(null);
-      if (onTemplatesRefresh) {
-        await onTemplatesRefresh(templateId);
-      }
       setStatusMessage({
         type: 'success',
         text: 'Restored removed field.',
@@ -660,16 +727,7 @@ export default function FormFiller({
     setRemovedUndo(null);
     try {
       const payload = _serializeMappingsPayload(draftMappings, 'manual');
-      const res = await fetch(`/api/templates/${activeTemplate.id}/mappings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error('Failed to save template positions');
-      const savedList = await res.json();
-      if (onTemplatesRefresh) {
-        await onTemplatesRefresh(activeTemplate.id);
-      }
+      const savedList = await _saveMappingsWithFallback(activeTemplate, payload);
       setHasPositionEdits(false);
       if (generatedPdfUrl || hasAnyValue) {
         await handleGeneratePdf(savedList);
