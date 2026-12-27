@@ -121,6 +121,8 @@ class DocumentTemplateRead(SQLModel):
     id: int
     name: str
     pdf_filename: str
+    blob_url: Optional[str] = None
+    blob_pathname: Optional[str] = None
     page_count: int
     analysis_method: Optional[str] = None
     analysis_summary: Optional[Dict[str, Any]] = None

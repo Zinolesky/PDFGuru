@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import uuid
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -128,6 +129,8 @@ def _serialize_template(template: DocumentTemplate) -> DocumentTemplateRead:
         id=template.id,
         name=template.name,
         pdf_filename=template.pdf_filename,
+        blob_url=template.blob_url,
+        blob_pathname=template.blob_pathname,
         page_count=template.page_count,
         analysis_method=template.analysis_method,
         analysis_summary=summary,
@@ -677,11 +680,14 @@ async def create_template_from_blob(
 async def analyze_existing_template(
     template_id: int,
     use_vision: bool = True,
+    expected_pdf_filename: Optional[str] = None,
     session: Session = Depends(get_session),
 ):
     """Re-scrapes and re-analyzes an uploaded PDF document, refreshing its detected Q->A mappings."""
     template = session.get(DocumentTemplate, template_id)
-    if not template:
+    if not template or (
+        expected_pdf_filename and template.pdf_filename != expected_pdf_filename
+    ):
         raise HTTPException(status_code=404, detail="Document template not found")
     pdf_path = await _ensure_local_pdf_path(template)
 
@@ -707,9 +713,15 @@ async def analyze_existing_template(
 
 
 @app.delete("/api/templates/{template_id}")
-async def delete_template(template_id: int, session: Session = Depends(get_session)):
+async def delete_template(
+    template_id: int,
+    expected_pdf_filename: Optional[str] = None,
+    session: Session = Depends(get_session),
+):
     template = session.get(DocumentTemplate, template_id)
-    if not template:
+    if not template or (
+        expected_pdf_filename and template.pdf_filename != expected_pdf_filename
+    ):
         raise HTTPException(status_code=404, detail="Document template not found")
 
     pdf_filename = template.pdf_filename
@@ -773,10 +785,13 @@ async def get_template_page_image(
 def save_template_mappings(
     template_id: int,
     mappings: List[FieldMappingCreate],
+    expected_pdf_filename: Optional[str] = None,
     session: Session = Depends(get_session),
 ):
     template = session.get(DocumentTemplate, template_id)
-    if not template:
+    if not template or (
+        expected_pdf_filename and template.pdf_filename != expected_pdf_filename
+    ):
         raise HTTPException(status_code=404, detail="Document template not found")
 
     existing = session.exec(
@@ -960,6 +975,114 @@ def _apply_mapping_overrides(
     return resolved
 
 
+def _parse_stateless_mappings(raw_mappings: Any) -> List[FieldMapping]:
+    """Parses client-supplied mappings JSON into detached FieldMapping objects for stateless stamping."""
+    if raw_mappings is None:
+        return []
+    if isinstance(raw_mappings, str):
+        raw_str = raw_mappings.strip()
+        if not raw_str:
+            return []
+        try:
+            parsed = json.loads(raw_str)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid mappings_json: {exc}")
+    else:
+        parsed = raw_mappings
+
+    if not isinstance(parsed, list):
+        raise HTTPException(status_code=400, detail="mappings_json must be a JSON array")
+
+    def _clamp_opt(val: Any) -> Optional[float]:
+        if val is None or val == "":
+            return None
+        try:
+            return max(0.0, min(1.0, float(val)))
+        except (TypeError, ValueError):
+            return None
+
+    out: List[FieldMapping] = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        field_key = str(item.get("field_key") or "").strip()
+        if not field_key:
+            continue
+        raw_id = item.get("id")
+        parsed_id: Optional[int] = None
+        if raw_id is not None and raw_id != "":
+            try:
+                parsed_id = int(raw_id)
+            except (TypeError, ValueError):
+                parsed_id = None
+        try:
+            x_pct = max(0.0, min(1.0, float(item.get("x_pct") or 0.0)))
+            y_pct = max(0.0, min(1.0, float(item.get("y_pct") or 0.0)))
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid coordinates for mapping '{field_key}'",
+            )
+        raw_fs = item.get("font_size")
+        parsed_fs: Optional[float] = None
+        if raw_fs is not None and raw_fs != "":
+            try:
+                parsed_fs = max(5.0, min(36.0, float(raw_fs)))
+            except (TypeError, ValueError):
+                parsed_fs = None
+        raw_conf = item.get("confidence")
+        parsed_conf = 1.0
+        if raw_conf is not None and raw_conf != "":
+            try:
+                parsed_conf = max(0.0, min(1.0, float(raw_conf)))
+            except (TypeError, ValueError):
+                parsed_conf = 1.0
+        try:
+            page_num = max(1, int(item.get("page_number") or 1))
+        except (TypeError, ValueError):
+            page_num = 1
+        align_val = str(item.get("align") or "left").lower()
+        if align_val not in ("left", "center", "right"):
+            align_val = "left"
+
+        out.append(
+            FieldMapping(
+                id=parsed_id,
+                template_id=0,
+                type=str(item.get("type") or "text"),
+                field_key=field_key,
+                label=item.get("label") or humanize_key(field_key),
+                question_text=item.get("question_text"),
+                section=item.get("section"),
+                match_value=item.get("match_value"),
+                x_pct=x_pct,
+                y_pct=y_pct,
+                width_pct=_clamp_opt(item.get("width_pct")),
+                height_pct=_clamp_opt(item.get("height_pct")),
+                qx_pct=_clamp_opt(item.get("qx_pct")),
+                qy_pct=_clamp_opt(item.get("qy_pct")),
+                qw_pct=_clamp_opt(item.get("qw_pct")),
+                qh_pct=_clamp_opt(item.get("qh_pct")),
+                page_number=page_num,
+                font_size=parsed_fs,
+                align=align_val,
+                confidence=parsed_conf,
+                detection_source=item.get("detection_source") or "manual",
+                acroform_field_name=item.get("acroform_field_name"),
+            )
+        )
+    return out
+
+
+def _parse_optional_int(val: Any) -> Optional[int]:
+    if val is None or val == "":
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
+
+
 @app.post("/api/generate-pdf")
 async def generate_pdf_endpoint(
     request: Request,
@@ -967,6 +1090,12 @@ async def generate_pdf_endpoint(
 ):
     content_type = request.headers.get("content-type", "")
     image_slots: Dict[str, Dict[str, Any]] = {}
+    template_id: Optional[int] = None
+    expected_pdf_filename: Optional[str] = None
+    document_name_str: Optional[str] = None
+    raw_mappings_json: Any = None
+    blob_url_str: Optional[str] = None
+    pdf_upload: Optional[UploadFile] = None
     raw_mapping_overrides: Any = None
     passport_bytes: Optional[bytes] = None
     signature_bytes: Optional[bytes] = None
@@ -979,7 +1108,11 @@ async def generate_pdf_endpoint(
 
     if "application/json" in content_type:
         body = await request.json()
-        template_id = int(body.get("template_id"))
+        template_id = _parse_optional_int(body.get("template_id"))
+        expected_pdf_filename = str(body.get("expected_pdf_filename") or "").strip() or None
+        document_name_str = str(body.get("document_name") or "").strip() or None
+        raw_mappings_json = body.get("mappings_json")
+        blob_url_str = str(body.get("blob_url") or "").strip() or None
         raw_mapping_overrides = body.get("mapping_overrides")
         raw_form = body.get("form_data", {})
         if isinstance(raw_form, str):
@@ -1016,7 +1149,16 @@ async def generate_pdf_endpoint(
                         }
     else:
         form = await request.form()
-        template_id = int(form.get("template_id"))
+        template_id = _parse_optional_int(form.get("template_id"))
+        raw_exp_fn = form.get("expected_pdf_filename")
+        expected_pdf_filename = str(raw_exp_fn).strip() if isinstance(raw_exp_fn, str) and raw_exp_fn.strip() else None
+        raw_doc_name = form.get("document_name")
+        document_name_str = str(raw_doc_name).strip() if isinstance(raw_doc_name, str) and raw_doc_name.strip() else None
+        raw_mappings_json = form.get("mappings_json")
+        raw_blob_url = form.get("blob_url")
+        blob_url_str = str(raw_blob_url).strip() if isinstance(raw_blob_url, str) and raw_blob_url.strip() else None
+        raw_pdf_item = form.get("pdf_file")
+        pdf_upload = raw_pdf_item if (raw_pdf_item is not None and hasattr(raw_pdf_item, "read")) else None
         raw_mapping_overrides = form.get("mapping_overrides")
         raw_form_str = form.get("form_data", "{}")
         form_data_dict = json.loads(raw_form_str) if isinstance(raw_form_str, str) else raw_form_str
@@ -1076,21 +1218,19 @@ async def generate_pdf_endpoint(
         signature_bytes = await _read_optional_upload("signature_image")
         witness_signature_bytes = await _read_optional_upload("witness_signature_image")
 
-    template = session.get(DocumentTemplate, template_id)
-    if not template:
-        raise HTTPException(status_code=404, detail="Document template not found")
+    template = (
+        session.get(DocumentTemplate, template_id)
+        if (template_id is not None and template_id > 0)
+        else None
+    )
+    # Recycled-ID collision guard: never stamp onto a different PDF after container restart
+    if template is not None and expected_pdf_filename and template.pdf_filename != expected_pdf_filename:
+        template = None
 
-    pdf_path = await _ensure_local_pdf_path(template)
-
-    mappings = session.exec(
-        select(FieldMapping).where(FieldMapping.template_id == template_id)
-    ).all()
-    resolved_mappings = _apply_mapping_overrides(list(mappings), raw_mapping_overrides)
-
-    stamped_bytes = await anyio.to_thread.run_sync(
-        lambda: stamp_pdf(
-            pdf_path=pdf_path,
-            mappings=resolved_mappings,
+    def _run_stamp(target_pdf_path: str, resolved_mappings_list: List[FieldMapping]) -> bytes:
+        return stamp_pdf(
+            pdf_path=target_pdf_path,
+            mappings=resolved_mappings_list,
             form_data=form_data,
             image_slots=image_slots,
             passport_bytes=passport_bytes,
@@ -1102,10 +1242,51 @@ async def generate_pdf_endpoint(
             witness_signature_rotate=witness_signature_rotate,
             passport_smart_crop=passport_smart_crop,
         )
-    )
+
+    if template is not None:
+        pdf_path = await _ensure_local_pdf_path(template)
+        mappings = session.exec(
+            select(FieldMapping).where(FieldMapping.template_id == template.id)
+        ).all()
+        resolved_mappings = _apply_mapping_overrides(list(mappings), raw_mapping_overrides)
+        doc_name = template.name
+        stamped_bytes = await anyio.to_thread.run_sync(
+            lambda: _run_stamp(pdf_path, resolved_mappings)
+        )
+    else:
+        if pdf_upload is None and not blob_url_str:
+            raise HTTPException(status_code=404, detail="Document template not found")
+
+        pdf_bytes, resolved_name = await _read_input_file_or_blob(
+            pdf_upload,
+            blob_url_str,
+            fallback_filename=expected_pdf_filename or "document.pdf",
+        )
+        try:
+            check_doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+            check_doc.close()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid PDF file: {exc}")
+
+        stateless_mappings = _parse_stateless_mappings(raw_mappings_json)
+        resolved_mappings = _apply_mapping_overrides(stateless_mappings, raw_mapping_overrides)
+        doc_name = (
+            document_name_str
+            or os.path.splitext(os.path.basename(resolved_name))[0]
+            or "Document"
+        )
+
+        def _stamp_in_temp() -> bytes:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_pdf_path = os.path.join(tmp_dir, "stateless_source.pdf")
+                with open(tmp_pdf_path, "wb") as f:
+                    f.write(pdf_bytes)
+                return _run_stamp(tmp_pdf_path, resolved_mappings)
+
+        stamped_bytes = await anyio.to_thread.run_sync(_stamp_in_temp)
 
     fd_dict = form_data.model_dump()
-    safe_doc = re.sub(r"[^a-zA-Z0-9_\-]", "_", template.name.replace("—", "-"))
+    safe_doc = re.sub(r"[^a-zA-Z0-9_\-]", "_", doc_name.replace("—", "-"))
     person_label = (
         fd_dict.get("last_name")
         or fd_dict.get("surname")
