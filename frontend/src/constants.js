@@ -156,6 +156,25 @@ export function isSignatureLikeKey(fieldKey = '') {
   return k.includes('sign') || k.includes('initial') || k.includes('stamp') || k.includes('seal');
 }
 
+function levenshteinDistance(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const dp = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i += 1) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const temp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[n];
+}
+
 export function checkboxMatchesValue(fieldVal, matchVal) {
   if (fieldVal === null || fieldVal === undefined || !matchVal) return false;
   const vStr = String(fieldVal).trim().toLowerCase();
@@ -166,6 +185,14 @@ export function checkboxMatchesValue(fieldVal, matchVal) {
   const mCompact = mStr.replace(/[\s\-_]+/g, '');
   if (vCompact === mCompact) return true;
   if (mCompact === 'yes' && ['true', '1', 'y', 'checked'].includes(vCompact)) return true;
+  if (vCompact.length >= 6 && mCompact.length >= 6) {
+    const vDigits = vCompact.replace(/\D+/g, '');
+    const mDigits = mCompact.replace(/\D+/g, '');
+    if (vDigits === mDigits) {
+      const dist = levenshteinDistance(vCompact, mCompact);
+      if (1 - dist / Math.max(vCompact.length, mCompact.length) >= 0.86) return true;
+    }
+  }
   return false;
 }
 
