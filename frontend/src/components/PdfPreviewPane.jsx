@@ -67,6 +67,9 @@ export default function PdfPreviewPane({
   hasPositionEdits = false,
   generatingPdf = false,
   savingPositions = false,
+  textSizePreset = 'normal',
+  fontScale = 1.0,
+  onChangeTextSizePreset,
   onPreviewPageChange,
   onToggleAdjustMode,
   onDraftMappingsChange,
@@ -201,15 +204,32 @@ export default function PdfPreviewPane({
       pushUndoSnapshot(activeMappingsList);
       const next = activeMappingsList.map((m, idx) => {
         if (getMappingKey(m, idx) !== selectedKey) return m;
-        const cur = Number(m.font_size || 10);
+        const cur = Number(m.font_size || 12);
         return {
           ...m,
-          font_size: Number(Math.max(6, Math.min(24, cur + delta)).toFixed(1)),
+          font_size: Number(Math.max(6, Math.min(28, cur + delta)).toFixed(1)),
         };
       });
       onDraftMappingsChange(next);
     },
     [selectedKey, activeMappingsList, onDraftMappingsChange, pushUndoSnapshot]
+  );
+
+  const adjustAllFontSizes = useCallback(
+    (delta) => {
+      if (!onDraftMappingsChange) return;
+      pushUndoSnapshot(activeMappingsList);
+      const next = activeMappingsList.map((m) => {
+        if (m.type === 'checkbox' || m.type === 'image') return m;
+        const cur = Number(m.font_size || 12);
+        return {
+          ...m,
+          font_size: Number(Math.max(7, Math.min(28, cur + delta)).toFixed(1)),
+        };
+      });
+      onDraftMappingsChange(next);
+    },
+    [activeMappingsList, onDraftMappingsChange, pushUndoSnapshot]
   );
 
   // Keyboard arrow nudging & Ctrl+Z undo while Move Answers mode is open
@@ -441,6 +461,24 @@ export default function PdfPreviewPane({
                   {z}x
                 </button>
               ))}
+              <div className="flex items-center gap-1 ml-1">
+                <button
+                  type="button"
+                  onClick={() => adjustAllFontSizes(-1)}
+                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  title="Decrease font size of all text fields"
+                >
+                  All A-
+                </button>
+                <button
+                  type="button"
+                  onClick={() => adjustAllFontSizes(1)}
+                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  title="Increase font size of all text fields"
+                >
+                  All A+
+                </button>
+              </div>
               {filledPageItems.length > 0 && filledPageItems.length < pageMappings.length && (
                 <button
                   type="button"
@@ -526,17 +564,17 @@ export default function PdfPreviewPane({
                     <div className="flex items-center gap-1 mr-2">
                       <button
                         type="button"
-                        onClick={() => adjustSelectedFontSize(-0.5)}
+                        onClick={() => adjustSelectedFontSize(-1)}
                         className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        title="Smaller font"
+                        title="Smaller font (-1pt)"
                       >
                         A-
                       </button>
                       <button
                         type="button"
-                        onClick={() => adjustSelectedFontSize(0.5)}
+                        onClick={() => adjustSelectedFontSize(1)}
                         className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        title="Larger font"
+                        title="Larger font (+1pt)"
                       >
                         A+
                       </button>
@@ -623,6 +661,56 @@ export default function PdfPreviewPane({
         </div>
       )}
 
+      {/* Always-Available Zoom & Global Text Size Strip */}
+      {!adjustMode && (activeTemplate || generatedPdfUrl) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-1.5 text-[11px]">
+          <div className="flex items-center gap-1">
+            <span className="font-semibold text-slate-600 mr-1">Zoom:</span>
+            {ZOOM_LEVELS.map((z) => (
+              <button
+                key={z}
+                type="button"
+                data-testid={`preview-zoom-${z}x`}
+                onClick={() => setZoom(z)}
+                className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition ${
+                  zoom === z
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {z}x
+              </button>
+            ))}
+          </div>
+
+          {onChangeTextSizePreset && (
+            <div className="flex items-center gap-1">
+              <span className="font-semibold text-slate-600 mr-1">Text:</span>
+              {[
+                { id: 'normal', label: 'Normal' },
+                { id: 'large', label: 'Large' },
+                { id: 'xl', label: 'XL' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={generatingPdf}
+                  data-testid={`text-size-preset-${opt.id}`}
+                  onClick={() => onChangeTextSizePreset(opt.id)}
+                  className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition disabled:opacity-50 ${
+                    textSizePreset === opt.id
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Minimal Multi-Page Navigation */}
       {totalTemplatePages > 1 && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 rounded-xl px-3 py-1.5 text-xs">
@@ -671,8 +759,8 @@ export default function PdfPreviewPane({
 
       {/* PDF Canvas */}
       {generatedPdfUrl && !adjustMode ? (
-        <div data-testid="stamped-pdf-preview">
-          <PdfPageCanvas pdfUrl={generatedPdfUrl} pageNumber={previewPage} />
+        <div data-testid="stamped-pdf-preview" className="overflow-x-auto">
+          <PdfPageCanvas pdfUrl={generatedPdfUrl} pageNumber={previewPage} zoom={zoom} />
         </div>
       ) : activeTemplate ? (
         <div
@@ -692,7 +780,7 @@ export default function PdfPreviewPane({
             pdfUrl={templatePdfUrl}
             fallbackImageUrl={templateFallbackImageUrl}
             pageNumber={previewPage}
-            zoom={adjustMode ? zoom : 1}
+            zoom={zoom}
             touchNone={adjustMode}
             onPageDimensions={(dims) =>
               setPageDims({ width: dims.width || 595, height: dims.height || 842 })
@@ -796,8 +884,8 @@ export default function PdfPreviewPane({
                   const isMulti =
                     m.type === 'multiline' || (hasText && String(textVal).includes('\n'));
                   const scaledPx = Math.max(
-                    8,
-                    Math.round(Number(m.font_size || 10) * canvasScale * 10) / 10
+                    9,
+                    Math.round(Number(m.font_size || 12) * fontScale * canvasScale * 10) / 10
                   );
 
                   return (
