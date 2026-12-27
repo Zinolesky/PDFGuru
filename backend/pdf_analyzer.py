@@ -2152,6 +2152,16 @@ def _enrich_field_questions_and_followups(
             ):
                 m["question_text"] = left_q
 
+        if m.get("type") in ("text", "multiline") and m.get("detection_source") != "manual":
+            cur_fs = m.get("font_size")
+            if cur_fs is None or float(cur_fs) <= 10.0:
+                box_h_pt = float(m.get("height_pct") or 0.025) * float(page_scrape.get("height") or 842.0)
+                m["font_size"] = (
+                    11.5
+                    if m.get("type") == "multiline"
+                    else round(max(11.5, min(14.5, box_h_pt * 0.60)), 1)
+                )
+
         m["label"] = (m.get("label") or humanize_key(m["field_key"])).strip()
         qt_clean = (m.get("question_text") or m["label"]).strip()
         qt_clean = re.sub(r"[\s:]*(?:\.{4,}|_{4,})\s*$", "", qt_clean)
