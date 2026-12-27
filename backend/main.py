@@ -1105,6 +1105,7 @@ async def generate_pdf_endpoint(
     signature_rotate: int = 0
     witness_signature_rotate: int = 0
     passport_smart_crop: bool = True
+    font_scale: float = 1.0
 
     if "application/json" in content_type:
         body = await request.json()
@@ -1132,6 +1133,11 @@ async def generate_pdf_endpoint(
         signature_rotate = int(body.get("signature_rotate", 0))
         witness_signature_rotate = int(body.get("witness_signature_rotate", 0))
         passport_smart_crop = bool(body.get("passport_smart_crop", True))
+        if body.get("font_scale") is not None and body.get("font_scale") != "":
+            try:
+                font_scale = max(0.75, min(1.6, float(body.get("font_scale"))))
+            except (TypeError, ValueError):
+                font_scale = 1.0
 
         # Support arbitrary dynamic image slots in JSON: body["images"] = {field_key: {data_url, mode, rotate_deg, ...}}
         raw_images = body.get("images") or {}
@@ -1174,6 +1180,12 @@ async def generate_pdf_endpoint(
             witness_signature_rotate = int(form.get("witness_signature_rotate"))
         if form.get("passport_smart_crop") is not None:
             passport_smart_crop = str(form.get("passport_smart_crop")).lower() not in ("false", "0")
+        raw_fs = form.get("font_scale")
+        if raw_fs is not None and str(raw_fs).strip():
+            try:
+                font_scale = max(0.75, min(1.6, float(raw_fs)))
+            except (TypeError, ValueError):
+                font_scale = 1.0
 
         # Parse dynamic slot metadata JSON: {"slot_key": {"mode": "photo"|"signature", "rotate_deg": 90, "threshold": 205, "smart_crop": true}}
         slot_meta_map: Dict[str, Dict[str, Any]] = {}
@@ -1241,6 +1253,7 @@ async def generate_pdf_endpoint(
             signature_rotate=signature_rotate,
             witness_signature_rotate=witness_signature_rotate,
             passport_smart_crop=passport_smart_crop,
+            font_scale=font_scale,
         )
 
     if template is not None:
