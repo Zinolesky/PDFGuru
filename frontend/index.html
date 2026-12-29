@@ -9,9 +9,24 @@
     <meta name="apple-mobile-web-app-title" content="PDFGuru" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('pdfguru_theme_v1');
+          var isDark =
+            pref === 'dark' ||
+            ((!pref || pref === 'system') &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.classList.toggle('dark', Boolean(isDark));
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#020617' : '#0f172a');
+        } catch (e) {}
+      })();
+    </script>
     <title>PDFGuru — Universal PDF Scraper &amp; Form Filler</title>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-amber-500/20 selection:text-amber-900">
+  <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-amber-500/20 selection:text-amber-900 dark:selection:bg-amber-400/25 dark:selection:text-amber-200">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
