@@ -13,12 +13,15 @@ import {
 } from './lib/templateCache';
 import {
   FileUp,
+  Moon,
   Plus,
   Smartphone,
+  Sun,
   Upload,
   CheckCircle2,
   X,
 } from 'lucide-react';
+import { useTheme } from './lib/theme';
 import FileConverter from './components/FileConverter';
 import FormFiller from './components/FormFiller';
 import PdfEditor from './components/PdfEditor';
@@ -26,6 +29,7 @@ import PdfOrganizer from './components/PdfOrganizer';
 import TemplateBuilder from './components/TemplateBuilder';
 
 export default function App() {
+  const { isDark, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState('filler'); // 'filler' | 'builder'
   const [templates, setTemplates] = useState([]);
   const [loadingTemplates, setLoadingTemplates] = useState(true);
@@ -441,9 +445,9 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
       {/* Slim Single-Row Header */}
-      <header className="sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 shadow-sm">
+      <header className="sticky top-0 z-40 bg-slate-900 dark:bg-slate-950/95 dark:backdrop-blur-md text-white border-b border-slate-800 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
           {/* Left: Brand + Document Switcher */}
           <div className="flex items-center gap-3 min-w-0">
@@ -531,7 +535,7 @@ export default function App() {
             )}
           </div>
 
-          {/* Right: Single Primary Upload PDF + Optional Install */}
+          {/* Right: Single Primary Upload PDF + Theme Toggle + Optional Install */}
           <div className="flex items-center gap-2">
             <label className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-3.5 py-2 shadow-xs transition cursor-pointer">
               <Plus className="w-3.5 h-3.5" />
@@ -549,6 +553,21 @@ export default function App() {
                 className="hidden"
               />
             </label>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              data-testid="theme-toggle-btn"
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition cursor-pointer"
+            >
+              {isDark ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4 text-slate-200" />
+              )}
+            </button>
 
             {deferredPrompt && (
               <button
@@ -569,7 +588,7 @@ export default function App() {
         {uploadingPdf && (
           <div
             data-testid="uploading-banner"
-            className="mb-4 rounded-xl px-4 py-3 text-xs font-semibold flex items-center gap-3 bg-slate-900 text-white shadow-sm"
+            className="mb-4 rounded-xl px-4 py-3 text-xs font-semibold flex items-center gap-3 bg-slate-900 dark:bg-slate-900 dark:border dark:border-slate-700 text-white shadow-sm"
           >
             <div className="w-4 h-4 border-2 border-amber-400 border-t-transparent rounded-full animate-spin shrink-0" />
             <span>Scraping PDF content &amp; detecting fillable fields...</span>
@@ -580,8 +599,8 @@ export default function App() {
           <div
             className={`mb-4 rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between border ${
               appNotice.type === 'error'
-                ? 'bg-red-50 border-red-200 text-red-800'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                ? 'bg-red-50 border-red-200 text-red-800 dark:bg-red-950/60 dark:border-red-900/70 dark:text-red-200'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-900/70 dark:text-emerald-200'
             }`}
           >
             <div className="flex items-center gap-2">
@@ -620,18 +639,18 @@ export default function App() {
             onOpenInOrganize={handleOpenInOrganize}
           />
         ) : !loadingTemplates && templates.length === 0 ? (
-          <div className="max-w-lg mx-auto mt-16 bg-white rounded-3xl border-2 border-dashed border-slate-300 p-10 text-center space-y-4 shadow-sm">
-            <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+          <div className="max-w-lg mx-auto mt-16 bg-white dark:bg-slate-900 rounded-3xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-10 text-center space-y-4 shadow-sm">
+            <div className="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
               <FileUp className="w-7 h-7" />
             </div>
             <div className="space-y-1">
-              <h2 className="text-lg font-bold text-slate-900">Drop any PDF here to get started</h2>
-              <p className="text-sm text-slate-500">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Drop any PDF here to get started</h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
                 Upload any form, application, or contract and we&apos;ll detect the fillable fields automatically.
               </p>
             </div>
-            <label className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm px-5 py-3 shadow-sm transition cursor-pointer">
-              <Upload className="w-4 h-4 text-amber-400" />
+            <label className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-semibold text-sm px-5 py-3 shadow-sm transition cursor-pointer">
+              <Upload className="w-4 h-4 text-amber-400 dark:text-amber-600" />
               {uploadingPdf ? 'Scanning PDF...' : 'Choose PDF File'}
               <input
                 type="file"
@@ -668,10 +687,10 @@ export default function App() {
       {/* Global PDF Drag-and-Drop Overlay */}
       {isDraggingPdf && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none">
-          <div className="bg-white rounded-3xl border-2 border-dashed border-amber-500 px-10 py-8 text-center shadow-2xl space-y-2">
-            <FileUp className="w-10 h-10 text-amber-600 mx-auto" />
-            <p className="text-base font-bold text-slate-900">Drop PDF to open</p>
-            <p className="text-xs text-slate-500">We&apos;ll scan all fields automatically</p>
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border-2 border-dashed border-amber-500 dark:border-amber-400 px-10 py-8 text-center shadow-2xl space-y-2">
+            <FileUp className="w-10 h-10 text-amber-600 dark:text-amber-400 mx-auto" />
+            <p className="text-base font-bold text-slate-900 dark:text-slate-100">Drop PDF to open</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">We&apos;ll scan all fields automatically</p>
           </div>
         </div>
       )}
