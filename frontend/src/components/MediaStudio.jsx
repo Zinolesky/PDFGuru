@@ -10,13 +10,6 @@ import {
 } from 'lucide-react';
 import { isSignatureLikeKey } from '../constants';
 
-const CHECKERBOARD_BG = {
-  backgroundImage:
-    'linear-gradient(45deg, #f1f5f9 25%, transparent 25%), linear-gradient(-45deg, #f1f5f9 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f1f5f9 75%), linear-gradient(-45deg, transparent 75%, #f1f5f9 75%)',
-  backgroundSize: '12px 12px',
-  backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0',
-};
-
 function MediaSlotCard({
   slot,
   state,
@@ -103,31 +96,32 @@ function MediaSlotCard({
           onFileChange(slot.field_key, dropped);
         }
       }}
-      className={`rounded-xl border p-3 transition flex flex-col justify-between bg-white ${
+      className={`rounded-xl border p-3 transition flex flex-col justify-between bg-white dark:bg-slate-950/60 ${
         showPasteHighlight && isPasteTarget
-          ? 'border-slate-900 ring-2 ring-slate-900/10'
-          : 'border-slate-200 hover:border-slate-300'
+          ? 'border-slate-900 ring-2 ring-slate-900/10 dark:border-amber-400 dark:ring-amber-400/20'
+          : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
       }`}
     >
       <div>
         <div className="flex items-center gap-1.5 mb-1">
           {isSig ? (
-            <PenTool className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <PenTool className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
           ) : (
-            <Camera className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <Camera className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
           )}
-          <span className="text-xs font-semibold text-slate-800 truncate">{slot.label}</span>
+          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">{slot.label}</span>
         </div>
         {slot.question_text &&
           slot.question_text.trim().toLowerCase() !== (slot.label || '').trim().toLowerCase() && (
-            <p className="text-[11px] text-slate-500 mb-2 leading-snug line-clamp-2">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2 leading-snug line-clamp-2">
               {slot.question_text}
             </p>
           )}
 
         <label
-          style={isSig && previewUrl ? CHECKERBOARD_BG : undefined}
-          className="relative flex flex-col items-center justify-center h-24 rounded-lg border border-dashed border-slate-300 hover:border-slate-500 bg-slate-50 cursor-pointer overflow-hidden p-2 transition"
+          className={`relative flex flex-col items-center justify-center h-24 rounded-lg border border-dashed border-slate-300 hover:border-slate-500 dark:border-slate-700 dark:hover:border-slate-500 cursor-pointer overflow-hidden p-2 transition ${
+            isSig && previewUrl ? 'checkerboard-surface' : 'bg-slate-50 dark:bg-slate-900'
+          }`}
         >
           {previewUrl ? (
             <img
@@ -138,7 +132,7 @@ function MediaSlotCard({
             />
           ) : (
             <div className="text-center">
-              <div className="text-xs font-medium text-slate-600">
+              <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
                 Click, drop, or Ctrl+V
               </div>
             </div>
@@ -159,7 +153,7 @@ function MediaSlotCard({
 
       {/* Controls only appear AFTER an image is uploaded */}
       {file && (
-        <div className="mt-2.5 pt-2 border-t border-slate-100 space-y-2">
+        <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
           <div className="flex items-center justify-between gap-1">
             <button
               type="button"
@@ -169,8 +163,8 @@ function MediaSlotCard({
               }}
               className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg border transition cursor-pointer ${
                 showTune
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700'
               }`}
             >
               <SlidersHorizontal className="w-3 h-3" />
@@ -185,7 +179,7 @@ function MediaSlotCard({
                   onUpdateState(slot.field_key, { rotateDeg: (rotateDeg + 90) % 360 });
                 }}
                 title={`Rotate 90° (${rotateDeg}°)`}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 <RotateCw className="w-3.5 h-3.5" />
               </button>
@@ -196,7 +190,7 @@ function MediaSlotCard({
                   onClear(slot.field_key);
                 }}
                 title="Remove image"
-                className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 cursor-pointer"
+                className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-950/50 dark:hover:bg-red-900/50 dark:text-red-400 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -206,7 +200,7 @@ function MediaSlotCard({
           {showTune && (
             <div
               onClick={(e) => e.stopPropagation()}
-              className="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-2"
+              className="rounded-lg bg-slate-50 border border-slate-200 dark:bg-slate-900 dark:border-slate-700 p-2 space-y-2"
             >
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -216,8 +210,8 @@ function MediaSlotCard({
                   }
                   className={`text-[11px] font-semibold px-2 py-1 rounded-md border transition cursor-pointer ${
                     isSig
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      : 'bg-amber-50 text-amber-900 border-amber-200'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                      : 'bg-amber-50 text-amber-900 border-amber-200 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-800'
                   }`}
                 >
                   {isSig ? 'Transparent Ink' : 'Photo Mode'}
@@ -229,8 +223,8 @@ function MediaSlotCard({
                     onClick={() => onUpdateState(slot.field_key, { smartCrop: !smartCrop })}
                     className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-md border cursor-pointer ${
                       smartCrop
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-600 border-slate-200'
+                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400'
+                        : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
                     }`}
                   >
                     <Crop className="w-3 h-3" />
@@ -241,7 +235,7 @@ function MediaSlotCard({
 
               {isSig && (
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-semibold text-slate-600">Ink:</span>
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Ink:</span>
                   <input
                     type="range"
                     min={155}
@@ -252,7 +246,7 @@ function MediaSlotCard({
                     }
                     className="flex-1 accent-emerald-600 cursor-pointer"
                   />
-                  <span className="text-[10px] font-mono text-slate-500 w-6 text-right">
+                  <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 w-6 text-right">
                     {threshold}
                   </span>
                 </div>
@@ -277,11 +271,11 @@ export default function MediaStudio({
 }) {
   if (!imageFields || imageFields.length === 0) {
     return (
-      <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end">
         <button
           type="button"
           onClick={onOpenMapper}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition cursor-pointer"
         >
           <Sliders className="w-3.5 h-3.5" />
           Need to add a photo or signature? → Adjust Boxes
@@ -291,15 +285,15 @@ export default function MediaStudio({
   }
 
   return (
-    <div className="pt-4 border-t border-slate-100 space-y-3">
+    <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           Photos &amp; Signatures
         </h3>
 
         {imageFields.length > 1 && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="text-slate-400">Ctrl+V into:</span>
+            <span className="text-slate-400 dark:text-slate-500">Ctrl+V into:</span>
             {imageFields.map((slot) => (
               <button
                 key={slot.field_key}
@@ -307,8 +301,8 @@ export default function MediaStudio({
                 onClick={() => onSelectPasteTarget(slot.field_key)}
                 className={`px-2 py-0.5 rounded-md font-semibold transition cursor-pointer ${
                   pasteTarget === slot.field_key
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                 }`}
               >
                 {slot.label}

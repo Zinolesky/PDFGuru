@@ -857,10 +857,10 @@ export default function FormFiller({
           data-testid="status-banner"
           className={`rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between border ${
             statusMessage.type === 'error'
-              ? 'bg-red-50 border-red-200 text-red-800'
+              ? 'bg-red-50 border-red-200 text-red-800 dark:bg-red-950/60 dark:border-red-900/70 dark:text-red-200'
               : statusMessage.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-amber-50 border-amber-200 text-amber-900'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-900/70 dark:text-emerald-200'
+              : 'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/50 dark:border-amber-800/70 dark:text-amber-200'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -873,7 +873,7 @@ export default function FormFiller({
                 type="button"
                 onClick={handleUndoRemoveField}
                 data-testid="undo-remove-field-btn"
-                className="px-2 py-0.5 rounded-lg bg-amber-200/80 hover:bg-amber-300 text-amber-950 font-bold text-[11px] cursor-pointer transition"
+                className="px-2 py-0.5 rounded-lg bg-amber-200/80 hover:bg-amber-300 text-amber-950 dark:bg-amber-500/25 dark:hover:bg-amber-500/35 dark:text-amber-200 font-bold text-[11px] cursor-pointer transition"
               >
                 Undo
               </button>
@@ -895,9 +895,9 @@ export default function FormFiller({
       {/* Calm 2-Column Workspace (6 + 6) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT: Tabbed Fill Card + Sticky Footer CTA */}
-        <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/90 shadow-sm flex flex-col overflow-hidden">
+        <div className="lg:col-span-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col overflow-hidden">
           {/* Sub-Tab Header */}
-          <div className="px-4 pt-3 pb-0 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/60 overflow-x-auto">
+          <div className="px-4 pt-3 pb-0 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/60 dark:bg-slate-950/70 overflow-x-auto">
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -905,13 +905,13 @@ export default function FormFiller({
                 data-testid="tab-fill-form"
                 className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
                   leftTab === 'fill'
-                    ? 'border-slate-900 text-slate-900 bg-white rounded-t-xl'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    ? 'border-slate-900 text-slate-900 bg-white dark:border-amber-400 dark:text-slate-100 dark:bg-slate-900 rounded-t-xl'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
                 <span>Fill Fields</span>
                 {totalCount > 0 && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                     {filledCount} / {totalCount}
                   </span>
                 )}
@@ -923,8 +923,8 @@ export default function FormFiller({
                 data-testid="tab-scraped-data"
                 className={`px-3.5 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
                   leftTab === 'scraped'
-                    ? 'border-slate-900 text-slate-900 bg-white rounded-t-xl'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    ? 'border-slate-900 text-slate-900 bg-white dark:border-amber-400 dark:text-slate-100 dark:bg-slate-900 rounded-t-xl'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
                 Scraped Data
@@ -936,8 +936,8 @@ export default function FormFiller({
                 data-testid="tab-paste-text"
                 className={`px-3.5 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
                   leftTab === 'text'
-                    ? 'border-slate-900 text-slate-900 bg-white rounded-t-xl'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    ? 'border-slate-900 text-slate-900 bg-white dark:border-amber-400 dark:text-slate-100 dark:bg-slate-900 rounded-t-xl'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
                 Paste / Share Text
@@ -996,7 +996,7 @@ export default function FormFiller({
           </div>
 
           {/* Sticky Bottom Action Footer */}
-          <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/90 flex items-center gap-3">
+          <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/80 flex items-center gap-3">
             <button
               type="button"
               onClick={() => handleGeneratePdf()}
@@ -1012,7 +1012,7 @@ export default function FormFiller({
               <button
                 type="button"
                 onClick={handleClearForm}
-                className="px-3.5 py-3 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition cursor-pointer"
+                className="px-3.5 py-3 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
               >
                 Clear
               </button>
