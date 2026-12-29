@@ -660,7 +660,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
   return (
     <div className="space-y-4" data-testid="pdf-editor">
       {/* Top Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-3.5 py-2 shadow-xs transition cursor-pointer">
             <Upload className="w-3.5 h-3.5" />
@@ -684,9 +684,9 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
               type="button"
               disabled={busy}
               onClick={handleLoadActiveTemplate}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-xs px-3 py-2 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 font-semibold text-xs px-3 py-2 cursor-pointer"
             >
-              <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
+              <FolderOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
               Load &ldquo;{activeTemplate.name.slice(0, 20)}
               {activeTemplate.name.length > 20 ? '…' : ''}&rdquo;
             </button>
@@ -696,7 +696,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
         <div className="flex flex-wrap items-center gap-1.5">
           {pdfFile && (
             <>
-              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 px-1.5 py-1 text-xs">
+              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800 px-1.5 py-1 text-xs">
                 <button
                   type="button"
                   disabled={pageNumber <= 1}
@@ -704,11 +704,11 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                     setPageNumber((p) => Math.max(1, p - 1));
                     setActiveSpan(null);
                   }}
-                  className="p-1 rounded hover:bg-white disabled:opacity-40 cursor-pointer"
+                  className="p-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
-                <span className="px-2 font-bold text-slate-700">
+                <span className="px-2 font-bold text-slate-700 dark:text-slate-200">
                   {pageNumber} / {totalPages}
                 </span>
                 <button
@@ -718,13 +718,13 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                     setPageNumber((p) => Math.min(totalPages, p + 1));
                     setActiveSpan(null);
                   }}
-                  className="p-1 rounded hover:bg-white disabled:opacity-40 cursor-pointer"
+                  className="p-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 px-1.5 py-1 text-xs">
+              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800 px-1.5 py-1 text-xs">
                 <button
                   type="button"
                   onClick={() => {
@@ -732,11 +732,11 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                     if (idx > 0) setZoom(ZOOM_LEVELS[idx - 1]);
                   }}
                   disabled={zoom <= ZOOM_LEVELS[0]}
-                  className="p-1 rounded hover:bg-white disabled:opacity-40 cursor-pointer"
+                  className="p-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="px-1.5 font-semibold text-slate-700">{zoom}x</span>
+                <span className="px-1.5 font-semibold text-slate-700 dark:text-slate-200">{zoom}x</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -744,7 +744,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                     if (idx < ZOOM_LEVELS.length - 1) setZoom(ZOOM_LEVELS[idx + 1]);
                   }}
                   disabled={zoom >= ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
-                  className="p-1 rounded hover:bg-white disabled:opacity-40 cursor-pointer"
+                  className="p-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
@@ -757,7 +757,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
             onClick={handleUndo}
             disabled={undoStack.length === 0}
             title="Undo"
-            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
           >
             <Undo2 className="w-3.5 h-3.5" />
           </button>
@@ -766,7 +766,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
             onClick={handleRedo}
             disabled={redoStack.length === 0}
             title="Redo"
-            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
           >
             <Redo2 className="w-3.5 h-3.5" />
           </button>
@@ -776,9 +776,9 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
             disabled={busy || !pdfFile || edits.length === 0}
             data-testid="editor-apply-download-btn"
             onClick={() => handleApplyAndExport('download')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs px-3.5 py-2 shadow-xs transition cursor-pointer disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-bold text-xs px-3.5 py-2 shadow-xs transition cursor-pointer disabled:opacity-40"
           >
-            <Download className="w-3.5 h-3.5 text-amber-400" />
+            <Download className="w-3.5 h-3.5 text-amber-400 dark:text-amber-600" />
             {busy ? 'Applying...' : `Apply & Download (${edits.length})`}
           </button>
         </div>
@@ -788,8 +788,8 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
         <div
           className={`rounded-xl px-4 py-2.5 text-xs font-medium border flex items-center justify-between ${
             status.type === 'error'
-              ? 'bg-red-50 border-red-200 text-red-800'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              ? 'bg-red-50 border-red-200 text-red-800 dark:bg-red-950/60 dark:border-red-900/70 dark:text-red-200'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-900/70 dark:text-emerald-200'
           }`}
         >
           <span>{status.text}</span>
@@ -805,7 +805,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
 
       {/* Tool Palette */}
       {pdfFile && (
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-2.5 flex flex-wrap items-center gap-1.5">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-2.5 flex flex-wrap items-center gap-1.5">
           {TOOLS.map((t) => {
             const Icon = t.icon;
             const active = activeTool === t.id;
@@ -822,17 +822,17 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                   active
                     ? t.id === 'redact'
                       ? 'bg-red-600 text-white shadow-xs'
-                      : 'bg-slate-900 text-white shadow-xs'
-                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700'
+                      : 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950 shadow-xs'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200'
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${active && t.id !== 'redact' ? 'text-amber-400' : ''}`} />
+                <Icon className={`w-3.5 h-3.5 ${active && t.id !== 'redact' ? 'text-amber-400 dark:text-slate-950' : ''}`} />
                 {t.label}
               </button>
             );
           })}
           {loadingSpans && (
-            <span className="text-[11px] font-semibold text-amber-700 ml-2">
+            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 ml-2">
               Scanning editable text...
             </span>
           )}
@@ -841,26 +841,26 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
 
       {/* Quick Text Edit inline bar */}
       {activeSpan && (
-        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-amber-950">Replace Text:</span>
+        <div className="bg-amber-50 border border-amber-300 dark:bg-amber-950/40 dark:border-amber-800/70 rounded-2xl p-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-amber-950 dark:text-amber-200">Replace Text:</span>
           <input
             type="text"
             value={spanReplaceText}
             onChange={(e) => setSpanReplaceText(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSaveSpanReplacement()}
-            className="flex-1 min-w-[200px] rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            className="flex-1 min-w-[200px] rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 dark:border-amber-700/70 dark:bg-slate-950 dark:text-slate-100"
           />
           <button
             type="button"
             onClick={handleSaveSpanReplacement}
-            className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+            className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950 text-xs font-bold cursor-pointer"
           >
             Save Replacement
           </button>
           <button
             type="button"
             onClick={() => setActiveSpan(null)}
-            className="px-2.5 py-1.5 rounded-xl border border-amber-300 text-xs font-semibold text-amber-900 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-xl border border-amber-300 text-xs font-semibold text-amber-900 dark:border-amber-700/70 dark:text-amber-200 cursor-pointer"
           >
             Cancel
           </button>
@@ -879,22 +879,22 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
               loadFileIntoEditor(f);
             }
           }}
-          className="max-w-xl mx-auto mt-8 bg-white rounded-3xl border-2 border-dashed border-slate-300 p-10 text-center space-y-3 shadow-sm"
+          className="max-w-xl mx-auto mt-8 bg-white dark:bg-slate-900 rounded-3xl border-2 border-dashed border-slate-300 dark:border-slate-700 p-10 text-center space-y-3 shadow-sm"
         >
-          <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
             <PenTool className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-bold text-slate-900">
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
             Drop any PDF here to edit, redact, compress, or lock
           </h3>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Edit existing text, add annotations/signatures, permanently redact sensitive info, compress images, crop margins, or encrypt with AES-256.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left 8 cols: Interactive PDF Canvas */}
-          <div className="lg:col-span-8 bg-slate-200/70 rounded-2xl border border-slate-300 p-3 sm:p-5 overflow-auto flex justify-center">
+          <div className="lg:col-span-8 bg-slate-200/70 dark:bg-slate-950 rounded-2xl border border-slate-300 dark:border-slate-800 p-3 sm:p-5 overflow-auto flex justify-center">
             <div style={{ width: `${Math.round(560 * zoom)}px` }} className="shrink-0">
               <PdfPageCanvas
                 pdfUrl={pdfUrl}
@@ -1202,14 +1202,14 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
           {/* Right 4 cols: Tool Controls, Page Edits, & PDF Utilities */}
           <div className="lg:col-span-4 space-y-4">
             {/* Active Tool / Selected Edit Properties */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-4 space-y-3">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200">
                 Tool &amp; Style Properties
               </h3>
 
               {activeTool === 'redact' && (
-                <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-[11px] text-red-800 flex items-start gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                <div className="rounded-xl bg-red-50 border border-red-200 dark:bg-red-950/50 dark:border-red-900/70 p-2.5 text-[11px] text-red-800 dark:text-red-200 flex items-start gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
                   <span>
                     True redaction permanently removes underlying text and pixels from the exported PDF.
                   </span>
@@ -1218,8 +1218,8 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
 
               {activeTool === 'image' && (
                 <div className="space-y-2 text-xs">
-                  <label className="block rounded-xl border border-dashed border-slate-300 p-3 text-center cursor-pointer hover:border-amber-400">
-                    <span className="font-semibold text-slate-700">
+                  <label className="block rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 text-center cursor-pointer hover:border-amber-400">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
                       {pendingImgFile ? pendingImgFile.name : 'Choose Image / Signature'}
                     </span>
                     <input
@@ -1238,7 +1238,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                       className="hidden"
                     />
                   </label>
-                  <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                  <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={pendingImgTransparent}
@@ -1246,41 +1246,41 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                     />
                     Remove white background (for signatures)
                   </label>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     After picking an image, click anywhere on the PDF page to place it.
                   </p>
                 </div>
               )}
 
               <div className="grid grid-cols-2 gap-2.5 text-[11px]">
-                <label className="text-slate-600 font-semibold">
+                <label className="text-slate-600 dark:text-slate-400 font-semibold">
                   Stroke / Shape Color
                   <input
                     type="color"
                     value={strokeColor}
                     onChange={(e) => setStrokeColor(e.target.value)}
-                    className="mt-1 block w-full h-7 rounded border border-slate-300 cursor-pointer"
+                    className="mt-1 block w-full h-7 rounded border border-slate-300 dark:border-slate-700 dark:bg-slate-950 cursor-pointer"
                   />
                 </label>
-                <label className="text-slate-600 font-semibold">
+                <label className="text-slate-600 dark:text-slate-400 font-semibold">
                   Text Color
                   <input
                     type="color"
                     value={textColor}
                     onChange={(e) => setTextColor(e.target.value)}
-                    className="mt-1 block w-full h-7 rounded border border-slate-300 cursor-pointer"
+                    className="mt-1 block w-full h-7 rounded border border-slate-300 dark:border-slate-700 dark:bg-slate-950 cursor-pointer"
                   />
                 </label>
-                <label className="text-slate-600 font-semibold">
+                <label className="text-slate-600 dark:text-slate-400 font-semibold">
                   Highlight Color
                   <input
                     type="color"
                     value={highlightColor}
                     onChange={(e) => setHighlightColor(e.target.value)}
-                    className="mt-1 block w-full h-7 rounded border border-slate-300 cursor-pointer"
+                    className="mt-1 block w-full h-7 rounded border border-slate-300 dark:border-slate-700 dark:bg-slate-950 cursor-pointer"
                   />
                 </label>
-                <label className="text-slate-600 font-semibold">
+                <label className="text-slate-600 dark:text-slate-400 font-semibold">
                   Font Size ({fontSize}pt)
                   <input
                     type="range"
@@ -1294,7 +1294,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 text-[11px]">
-                <label className="text-slate-600 font-semibold">
+                <label className="text-slate-600 dark:text-slate-400 font-semibold">
                   Stroke Width ({strokeWidth}px)
                   <input
                     type="range"
@@ -1306,7 +1306,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                     className="mt-1 w-full"
                   />
                 </label>
-                <label className="flex items-center gap-1.5 text-slate-600 font-semibold pt-4 cursor-pointer">
+                <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-semibold pt-4 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={textBgEnabled}
@@ -1317,15 +1317,15 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
               </div>
 
               {selectedEdit && (selectedEdit.kind === 'text' || selectedEdit.kind === 'text_replace') && (
-                <div className="pt-2 border-t border-slate-100 space-y-2">
-                  <label className="block text-[11px] font-bold text-slate-700">
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
                     Selected Text Content
                   </label>
                   <textarea
                     rows={2}
                     value={selectedEdit.text || ''}
                     onChange={(e) => updateSelectedEdit({ text: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs"
+                    className="w-full rounded-xl border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-2.5 py-1.5 text-xs"
                   />
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
                     <input
@@ -1336,12 +1336,12 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                       onChange={(e) =>
                         updateSelectedEdit({ font_size: Number(e.target.value) || 12 })
                       }
-                      className="rounded-lg border border-slate-300 px-2 py-1"
+                      className="rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-2 py-1"
                     />
                     <select
                       value={selectedEdit.align || 'left'}
                       onChange={(e) => updateSelectedEdit({ align: e.target.value })}
-                      className="rounded-lg border border-slate-300 px-2 py-1"
+                      className="rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-2 py-1"
                     >
                       <option value="left">Align Left</option>
                       <option value="center">Align Center</option>
@@ -1353,8 +1353,8 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
 
               {/* Current Page Edits List */}
               {pageEdits.length > 0 && (
-                <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-400">
                     <span>Edits on Page {pageNumber} ({pageEdits.length})</span>
                     <button
                       type="button"
@@ -1363,7 +1363,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                           prev.filter((e) => (e.page_number || 1) !== pageNumber)
                         )
                       }
-                      className="text-red-600 hover:underline cursor-pointer"
+                      className="text-red-600 dark:text-red-400 hover:underline cursor-pointer"
                     >
                       Clear Page
                     </button>
@@ -1375,8 +1375,8 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                         onClick={() => setSelectedEditId(ed.id)}
                         className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer ${
                           ed.id === selectedEditId
-                            ? 'bg-amber-100 text-slate-900 font-semibold'
-                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700'
+                            ? 'bg-amber-100 text-slate-900 dark:bg-amber-500/20 dark:text-amber-200 font-semibold'
+                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 dark:bg-slate-800/70 dark:hover:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
                         <span className="truncate">
@@ -1392,7 +1392,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                             ev.stopPropagation();
                             deleteEditById(ed.id);
                           }}
-                          className="p-0.5 text-red-600 hover:bg-red-100 rounded cursor-pointer"
+                          className="p-0.5 text-red-600 hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-950/50 rounded cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -1403,12 +1403,12 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
               )}
 
               {edits.length > 0 && (
-                <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2">
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => handleApplyAndExport('reload')}
-                    className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-800 py-2 px-2 cursor-pointer"
+                    className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 py-2 px-2 cursor-pointer"
                   >
                     Bake &amp; Keep Editing
                   </button>
@@ -1428,20 +1428,20 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
             </div>
 
             {/* PDF Utilities Accordion */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-2.5">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-4 space-y-2.5">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200">
                 PDF Utilities
               </h3>
 
               {/* 1. Compress */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setOpenUtil(openUtil === 'compress' ? '' : 'compress')}
-                  className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
+                  className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    <Minimize2 className="w-3.5 h-3.5 text-amber-600" />
+                    <Minimize2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                     Compress PDF
                   </span>
                   <span className="text-[11px] text-slate-400">{openUtil === 'compress' ? '−' : '+'}</span>
@@ -1451,14 +1451,14 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                     <select
                       value={compressLevel}
                       onChange={(e) => setCompressLevel(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                      className="w-full rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-2.5 py-1.5 text-xs"
                     >
                       <option value="light">Light (High quality)</option>
                       <option value="balanced">Balanced (Recommended)</option>
                       <option value="extreme">Extreme (Smallest size)</option>
                     </select>
                     {compressResult && (
-                      <p className="text-[11px] font-semibold text-emerald-700">
+                      <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                         Last run: {formatBytes(compressResult.original)} →{' '}
                         {formatBytes(compressResult.compressed)}
                       </p>
@@ -1468,7 +1468,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                       disabled={busy}
                       data-testid="util-compress-btn"
                       onClick={handleCompress}
-                      className="w-full rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-2 cursor-pointer disabled:opacity-50"
+                      className="w-full rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-bold text-xs py-2 cursor-pointer disabled:opacity-50"
                     >
                       Compress &amp; Download
                     </button>
@@ -1477,14 +1477,14 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
               </div>
 
               {/* 2. Protect / Unlock */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setOpenUtil(openUtil === 'security' ? '' : 'security')}
-                  className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
+                  className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-amber-600" />
+                    <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                     Protect / Unlock Password
                   </span>
                   <span className="text-[11px] text-slate-400">{openUtil === 'security' ? '−' : '+'}</span>
@@ -1497,16 +1497,16 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                         placeholder="Open password (AES-256)"
                         value={protectUserPw}
                         onChange={(e) => setProtectUserPw(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                        className="w-full rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs"
                       />
                       <input
                         type="password"
                         placeholder="Owner password (optional)"
                         value={protectOwnerPw}
                         onChange={(e) => setProtectOwnerPw(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                        className="w-full rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs"
                       />
-                      <div className="flex flex-wrap gap-3 text-[11px] text-slate-700">
+                      <div className="flex flex-wrap gap-3 text-[11px] text-slate-700 dark:text-slate-300">
                         <label className="flex items-center gap-1 cursor-pointer">
                           <input
                             type="checkbox"
@@ -1536,26 +1536,26 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                         type="button"
                         disabled={busy}
                         onClick={handleProtect}
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 text-white font-bold text-xs py-2 cursor-pointer"
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-bold text-xs py-2 cursor-pointer"
                       >
-                        <Lock className="w-3.5 h-3.5 text-amber-400" />
+                        <Lock className="w-3.5 h-3.5 text-amber-400 dark:text-amber-600" />
                         Lock PDF
                       </button>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                       <input
                         type="password"
                         placeholder="Password to unlock PDF"
                         value={unlockPw}
                         onChange={(e) => setUnlockPw(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                        className="w-full rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs"
                       />
                       <button
                         type="button"
                         disabled={busy}
                         onClick={handleUnlock}
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs py-2 cursor-pointer"
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 font-bold text-xs py-2 cursor-pointer"
                       >
                         <Unlock className="w-3.5 h-3.5" />
                         Unlock &amp; Download
@@ -1566,14 +1566,14 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
               </div>
 
               {/* 3. Crop Margins */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setOpenUtil(openUtil === 'crop' ? '' : 'crop')}
-                  className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
+                  className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    <Crop className="w-3.5 h-3.5 text-amber-600" />
+                    <Crop className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                     Crop Margins
                   </span>
                   <span className="text-[11px] text-slate-400">{openUtil === 'crop' ? '−' : '+'}</span>
@@ -1581,7 +1581,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                 {openUtil === 'crop' && (
                   <div className="p-3 space-y-2 text-[11px]">
                     {['top', 'right', 'bottom', 'left'].map((side) => (
-                      <label key={side} className="block font-semibold text-slate-600 capitalize">
+                      <label key={side} className="block font-semibold text-slate-600 dark:text-slate-400 capitalize">
                         {side}: {cropMargins[side]}%
                         <input
                           type="range"
@@ -1598,7 +1598,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                         />
                       </label>
                     ))}
-                    <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={cropCurrentOnly}
@@ -1610,7 +1610,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                       type="button"
                       disabled={busy}
                       onClick={handleCrop}
-                      className="w-full rounded-xl bg-slate-900 text-white font-bold text-xs py-2 cursor-pointer"
+                      className="w-full rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-bold text-xs py-2 cursor-pointer"
                     >
                       Crop &amp; Download
                     </button>
@@ -1619,21 +1619,21 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
               </div>
 
               {/* 4. Flatten & Strip Metadata */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setOpenUtil(openUtil === 'flatten' ? '' : 'flatten')}
-                  className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
+                  className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-slate-800/70 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-amber-600" />
+                    <Layers className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                     Flatten &amp; Clean Metadata
                   </span>
                   <span className="text-[11px] text-slate-400">{openUtil === 'flatten' ? '−' : '+'}</span>
                 </button>
                 {openUtil === 'flatten' && (
                   <div className="p-3 space-y-2.5 text-xs">
-                    <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={stripMetadata}
@@ -1645,7 +1645,7 @@ export default function PdfEditor({ activeTemplate, initialHandoff, onOpenInFill
                       type="button"
                       disabled={busy}
                       onClick={handleFlatten}
-                      className="w-full rounded-xl bg-slate-900 text-white font-bold text-xs py-2 cursor-pointer"
+                      className="w-full rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-bold text-xs py-2 cursor-pointer"
                     >
                       Flatten &amp; Download
                     </button>

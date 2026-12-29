@@ -242,8 +242,8 @@ export default function FileConverter({
   return (
     <div className="space-y-5">
       {/* Top Bar: Mode Switcher + Quick Active PDF Loader */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700">
           <button
             type="button"
             data-testid="convert-mode-to-pdf"
@@ -254,11 +254,11 @@ export default function FileConverter({
             }}
             className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
               mode === 'to_pdf'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
-            <ArrowLeftRight className="w-3.5 h-3.5 text-amber-400" />
+            <ArrowLeftRight className={`w-3.5 h-3.5 ${mode === 'to_pdf' ? 'text-amber-400 dark:text-slate-950' : 'text-amber-500 dark:text-amber-400'}`} />
             Convert to PDF
           </button>
           <button
@@ -271,11 +271,11 @@ export default function FileConverter({
             }}
             className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
               mode === 'from_pdf'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <Sparkles className={`w-3.5 h-3.5 ${mode === 'from_pdf' ? 'text-amber-400 dark:text-slate-950' : 'text-amber-500 dark:text-amber-400'}`} />
             Convert from PDF
           </button>
         </div>
@@ -286,13 +286,13 @@ export default function FileConverter({
               type="button"
               disabled={busy}
               onClick={handleLoadActiveTemplate}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 dark:text-amber-200 dark:border-amber-800/70 px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
             >
-              <FolderOpen className="w-3.5 h-3.5 text-amber-700" />
+              <FolderOpen className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
               Use &ldquo;{activeTemplate.name}&rdquo;
             </button>
           )}
-          <span className="text-[11px] text-slate-500 font-medium">Max 25 MB per file</span>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Max 25 MB per file</span>
         </div>
       </div>
 
@@ -300,10 +300,10 @@ export default function FileConverter({
         <div
           className={`rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between border ${
             status.type === 'error'
-              ? 'bg-red-50 border-red-200 text-red-800'
+              ? 'bg-red-50 border-red-200 text-red-800 dark:bg-red-950/60 dark:border-red-900/70 dark:text-red-200'
               : status.type === 'info'
-                ? 'bg-blue-50 border-blue-200 text-blue-900'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                ? 'bg-blue-50 border-blue-200 text-blue-900 dark:bg-blue-950/60 dark:border-blue-900/70 dark:text-blue-200'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-900/70 dark:text-emerald-200'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -323,7 +323,7 @@ export default function FileConverter({
       {/* Main Converter Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Dropzone & Selected File */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -338,23 +338,23 @@ export default function FileConverter({
             }}
             className={`rounded-2xl border-2 border-dashed p-7 text-center transition ${
               isDragging
-                ? 'border-amber-500 bg-amber-50/70'
-                : 'border-slate-300 bg-slate-50/60 hover:border-slate-400'
+                ? 'border-amber-500 bg-amber-50/70 dark:border-amber-400 dark:bg-amber-950/30'
+                : 'border-slate-300 bg-slate-50/60 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-950/60 dark:hover:border-slate-600'
             }`}
           >
-            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto mb-3">
+            <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto mb-3">
               <FileUp className="w-6 h-6" />
             </div>
-            <p className="text-sm font-bold text-slate-900">
+            <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
               {mode === 'to_pdf' ? 'Drop Word, Excel, PowerPoint, Image, CSV, or Text' : 'Drop a PDF to export or OCR'}
             </p>
-            <p className="text-xs text-slate-500 mt-1 mb-4">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
               {mode === 'to_pdf'
                 ? 'Supports DOCX, XLSX, PPTX, ODT, RTF, CSV, HTML, MD, TXT, PNG, JPG, WEBP'
                 : 'Convert into editable Word, Excel, Slides, OCR PDF, Images, CSV, or Markdown'}
             </p>
-            <label className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs px-4 py-2.5 shadow-xs transition cursor-pointer">
-              <Upload className="w-3.5 h-3.5 text-amber-400" />
+            <label className="inline-flex items-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-semibold text-xs px-4 py-2.5 shadow-xs transition cursor-pointer">
+              <Upload className="w-3.5 h-3.5 text-amber-400 dark:text-amber-600" />
               <span>Choose File</span>
               <input
                 type="file"
@@ -371,10 +371,10 @@ export default function FileConverter({
           </div>
 
           {selectedFile && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 dark:bg-slate-950/70 dark:border-slate-800 px-3.5 py-2.5 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900 truncate">{selectedFile.name}</p>
-                <p className="text-[11px] text-slate-500">{formatBytes(selectedFile.size)}</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{selectedFile.name}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{formatBytes(selectedFile.size)}</p>
               </div>
               <button
                 type="button"
@@ -382,7 +382,7 @@ export default function FileConverter({
                   setSelectedFile(null);
                   setResult(null);
                 }}
-                className="text-xs font-semibold text-slate-500 hover:text-red-600 cursor-pointer"
+                className="text-xs font-semibold text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 cursor-pointer"
               >
                 Clear
               </button>
@@ -390,26 +390,26 @@ export default function FileConverter({
           )}
 
           {capabilities && mode === 'to_pdf' && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 dark:bg-slate-950/70 dark:border-slate-800 p-3 space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Supported Input Formats
               </p>
               <div className="flex flex-wrap gap-1.5 text-[11px]">
-                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-medium text-slate-700">
+                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-medium text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300">
                   Word / Docs (.docx, .doc, .odt, .rtf)
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-medium text-slate-700">
+                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-medium text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300">
                   Spreadsheets (.xlsx, .xls, .ods, .csv)
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-medium text-slate-700">
+                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-medium text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300">
                   Slides (.pptx, .ppt, .odp)
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-medium text-slate-700">
+                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-medium text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300">
                   Images &amp; Text (.png, .jpg, .webp, .md, .html, .txt)
                 </span>
               </div>
               {engines.libreoffice === false && (
-                <p className="text-[11px] text-amber-700 pt-1">
+                <p className="text-[11px] text-amber-700 dark:text-amber-400 pt-1">
                   Note: LibreOffice is not available on this host, so Office files (.docx/.xlsx/.pptx) require the container deployment. Images, CSV, HTML, Markdown, and TXT convert directly.
                 </p>
               )}
@@ -418,12 +418,12 @@ export default function FileConverter({
         </div>
 
         {/* Right: Target Options + Action + Result Handoff */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-4">
           {mode === 'to_pdf' ? (
             <div className="space-y-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Output Format: Clean PDF</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Output Format: Clean PDF</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Preserves formatting, tables, charts, and embedded fonts via LibreOffice / PyMuPDF.
                 </p>
               </div>
@@ -432,18 +432,18 @@ export default function FileConverter({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Choose Export Format</h3>
-                  <p className="text-xs text-slate-500">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Choose Export Format</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Pick how you want your PDF converted or OCR-indexed.
                   </p>
                 </div>
                 {(targetFormat === 'png' || targetFormat === 'jpg') && (
-                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
                     <span>Resolution:</span>
                     <select
                       value={imageDpi}
                       onChange={(e) => setImageDpi(Number(e.target.value))}
-                      className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
+                      className="rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-2 py-1 text-xs font-semibold"
                     >
                       <option value={150}>150 DPI</option>
                       <option value={200}>200 DPI</option>
@@ -474,27 +474,29 @@ export default function FileConverter({
                       }}
                       className={`text-left rounded-xl border p-3 transition flex items-start gap-2.5 cursor-pointer ${
                         isSelected
-                          ? 'border-amber-500 bg-amber-50/70 ring-1 ring-amber-400'
-                          : 'border-slate-200 hover:border-slate-300 bg-white'
+                          ? 'border-amber-500 bg-amber-50/70 ring-1 ring-amber-400 dark:border-amber-400 dark:bg-amber-950/30 dark:ring-amber-400/50'
+                          : 'border-slate-200 hover:border-slate-300 bg-white dark:border-slate-800 dark:hover:border-slate-700 dark:bg-slate-950/50'
                       }`}
                     >
                       <div
                         className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                          isSelected ? 'bg-slate-900 text-amber-400' : 'bg-slate-100 text-slate-700'
+                          isSelected
+                            ? 'bg-slate-900 text-amber-400 dark:bg-amber-400 dark:text-slate-950'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
                         <Icon className="w-4 h-4" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-slate-900">{item.label}</span>
+                          <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{item.label}</span>
                           {unavailable && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-semibold">
                               Container
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5">{item.desc}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{item.desc}</p>
                       </div>
                     </button>
                   );
@@ -529,36 +531,36 @@ export default function FileConverter({
           {result && (
             <div
               data-testid="convert-result-card"
-              className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3"
+              className="rounded-2xl border border-emerald-200 bg-emerald-50/70 dark:border-emerald-800/70 dark:bg-emerald-950/40 p-4 space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-bold text-emerald-950">Ready: {result.filename}</p>
-                  <p className="text-[11px] text-emerald-800">{formatBytes(result.blob.size)}</p>
+                  <p className="text-xs font-bold text-emerald-950 dark:text-emerald-200">Ready: {result.filename}</p>
+                  <p className="text-[11px] text-emerald-800 dark:text-emerald-300/80">{formatBytes(result.blob.size)}</p>
                 </div>
                 <button
                   type="button"
                   data-testid="convert-download-btn"
                   onClick={() => triggerBlobDownload(result.blob, result.filename)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs px-4 py-2 shadow-xs transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-semibold text-xs px-4 py-2 shadow-xs transition cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5 text-amber-400" />
+                  <Download className="w-3.5 h-3.5 text-amber-400 dark:text-amber-600" />
                   Download File
                 </button>
               </div>
 
               {result.isPdf && (
-                <div className="pt-2 border-t border-emerald-200/80 flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-semibold text-emerald-900 mr-1">
+                <div className="pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60 flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold text-emerald-900 dark:text-emerald-300 mr-1">
                     Continue in PDFGuru:
                   </span>
                   {onOpenInFill && (
                     <button
                       type="button"
                       onClick={() => onOpenInFill(makeResultPdfFile())}
-                      className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700 dark:text-slate-200 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
                     >
-                      <FileText className="w-3 h-3 text-amber-600" />
+                      <FileText className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                       Open in Fill
                     </button>
                   )}
@@ -566,9 +568,9 @@ export default function FileConverter({
                     <button
                       type="button"
                       onClick={() => onOpenInEdit(makeResultPdfFile())}
-                      className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700 dark:text-slate-200 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
                     >
-                      <PenTool className="w-3 h-3 text-blue-600" />
+                      <PenTool className="w-3 h-3 text-blue-600 dark:text-blue-400" />
                       Open in Edit
                     </button>
                   )}
@@ -576,9 +578,9 @@ export default function FileConverter({
                     <button
                       type="button"
                       onClick={() => onOpenInOrganize(makeResultPdfFile())}
-                      className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700 dark:text-slate-200 px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
                     >
-                      <Layers className="w-3 h-3 text-emerald-600" />
+                      <Layers className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                       Open in Organize
                     </button>
                   )}

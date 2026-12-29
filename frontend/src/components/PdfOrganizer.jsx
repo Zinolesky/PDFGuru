@@ -494,8 +494,8 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
   return (
     <div className="space-y-5" data-testid="pdf-organizer">
       {/* Sub-navigation + Privacy badge */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 gap-1">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1">
           {SUBTABS.map((t) => {
             const Icon = t.icon;
             const active = subTab === t.id;
@@ -510,19 +510,19 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                 }}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
                   active
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${active ? 'text-amber-400' : ''}`} />
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-amber-400 dark:text-slate-950' : ''}`} />
                 {t.label}
               </button>
             );
           })}
         </div>
 
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
-          <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 dark:text-emerald-300 dark:bg-emerald-950/60 dark:border-emerald-800/70 px-3 py-1.5 rounded-full">
+          <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
           100% Client-Side • Instant • No Size Limit
         </span>
       </div>
@@ -531,10 +531,10 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
         <div
           className={`rounded-xl px-4 py-2.5 text-xs font-medium border flex items-center justify-between ${
             status.type === 'error'
-              ? 'bg-red-50 border-red-200 text-red-800'
+              ? 'bg-red-50 border-red-200 text-red-800 dark:bg-red-950/60 dark:border-red-900/70 dark:text-red-200'
               : status.type === 'info'
-              ? 'bg-slate-100 border-slate-200 text-slate-800'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              ? 'bg-slate-100 border-slate-200 text-slate-800 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-900/70 dark:text-emerald-200'
           }`}
         >
           <span>{status.text}</span>
@@ -555,7 +555,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left 8 cols: Toolbar + Thumbnail Grid */}
           <div className="lg:col-span-8 space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <label className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-3.5 py-2 shadow-xs transition cursor-pointer">
                   <Plus className="w-3.5 h-3.5" />
@@ -579,9 +579,9 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                     type="button"
                     disabled={busy}
                     onClick={handleLoadActiveTemplate}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-xs px-3 py-2 transition cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 font-semibold text-xs px-3 py-2 transition cursor-pointer disabled:opacity-50"
                   >
-                    <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
+                    <FolderOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                     Load &ldquo;{activeTemplate.name.slice(0, 22)}
                     {activeTemplate.name.length > 22 ? '…' : ''}&rdquo;
                   </button>
@@ -591,9 +591,9 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                   type="button"
                   disabled={busy}
                   onClick={() => handleInsertBlankPage('a4')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs px-3 py-2 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 font-semibold text-xs px-3 py-2 transition cursor-pointer"
                 >
-                  <FilePlus2 className="w-3.5 h-3.5 text-slate-500" />
+                  <FilePlus2 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                   + Blank A4
                 </button>
               </div>
@@ -604,7 +604,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                   onClick={handleUndo}
                   disabled={undoStack.length === 0}
                   title="Undo"
-                  className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-40 cursor-pointer"
+                  className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   <Undo2 className="w-3.5 h-3.5" />
                 </button>
@@ -613,7 +613,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                   onClick={handleRedo}
                   disabled={redoStack.length === 0}
                   title="Redo"
-                  className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-40 cursor-pointer"
+                  className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   <Redo2 className="w-3.5 h-3.5" />
                 </button>
@@ -628,14 +628,14 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                             : new Set(pages.map((p) => p.id))
                         )
                       }
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                     >
                       {selectedIds.size === pages.length ? 'Deselect All' : 'Select All'}
                     </button>
                     <button
                       type="button"
                       onClick={handleClearOrganizer}
-                      className="px-2.5 py-1.5 rounded-lg border border-red-200 text-[11px] font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg border border-red-200 text-[11px] font-semibold text-red-700 hover:bg-red-50 dark:border-red-900/70 dark:text-red-400 dark:hover:bg-red-950/50 cursor-pointer"
                     >
                       Clear
                     </button>
@@ -662,21 +662,21 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
               }}
               className={`rounded-2xl border-2 transition p-4 min-h-[340px] ${
                 isDroppingOrg
-                  ? 'border-amber-500 bg-amber-50/40'
+                  ? 'border-amber-500 bg-amber-50/40 dark:border-amber-400 dark:bg-amber-950/30'
                   : pages.length === 0
-                  ? 'border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-center'
-                  : 'border-slate-200/90 bg-white shadow-sm'
+                  ? 'border-dashed border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 flex flex-col items-center justify-center text-center'
+                  : 'border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 shadow-sm'
               }`}
             >
               {pages.length === 0 ? (
                 <div className="max-w-sm space-y-3 py-10">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
                     <FileStack className="w-6 h-6" />
                   </div>
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Drop PDFs here to merge, split, or reorder pages
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Add multiple PDFs, drag pages to reorder, rotate or delete pages, stamp watermarks or page numbers, and download instantly.
                   </p>
                 </div>
@@ -711,12 +711,12 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                           setDragIndex(null);
                           setDragOverIndex(null);
                         }}
-                        className={`group rounded-xl border p-2 transition flex flex-col justify-between bg-slate-50 cursor-grab active:cursor-grabbing ${
+                        className={`group rounded-xl border p-2 transition flex flex-col justify-between bg-slate-50 dark:bg-slate-950/70 cursor-grab active:cursor-grabbing ${
                           isOver
-                            ? 'border-amber-500 ring-2 ring-amber-300'
+                            ? 'border-amber-500 ring-2 ring-amber-300 dark:border-amber-400 dark:ring-amber-400/50'
                             : isSelected
-                            ? 'border-slate-900 ring-1 ring-slate-900 bg-amber-50/30'
-                            : 'border-slate-200 hover:border-slate-300'
+                            ? 'border-slate-900 ring-1 ring-slate-900 bg-amber-50/30 dark:border-amber-400 dark:ring-amber-400 dark:bg-amber-950/25'
+                            : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
                         }`}
                       >
                         {/* Top bar: checkbox + page number */}
@@ -724,12 +724,12 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                           <button
                             type="button"
                             onClick={() => toggleSelected(page.id)}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 cursor-pointer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
                           >
                             {isSelected ? (
-                              <CheckSquare className="w-3.5 h-3.5 text-slate-900" />
+                              <CheckSquare className="w-3.5 h-3.5 text-slate-900 dark:text-amber-400" />
                             ) : (
-                              <Square className="w-3.5 h-3.5 text-slate-400" />
+                              <Square className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
                             )}
                             <span>P.{idx + 1}</span>
                           </button>
@@ -737,7 +737,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                           {uniqueSourceCount > 1 && (
                             <span
                               title={page.sourceName}
-                              className="max-w-[90px] truncate text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700"
+                              className="max-w-[90px] truncate text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                             >
                               {page.sourceName}
                             </span>
@@ -745,7 +745,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                         </div>
 
                         {/* Thumbnail */}
-                        <div className="relative aspect-[3/4] bg-white rounded-lg border border-slate-200 overflow-hidden flex items-center justify-center mb-2">
+                        <div className="relative aspect-[3/4] bg-white rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden flex items-center justify-center mb-2">
                           {page.kind === 'blank' ? (
                             <span className="text-[11px] font-semibold text-slate-400">
                               Blank ({page.pageSize?.toUpperCase() || 'A4'})
@@ -755,7 +755,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                               src={page.thumbnailUrl}
                               alt={`Page ${idx + 1}`}
                               style={{ transform: `rotate(${page.rotation}deg)` }}
-                              className="max-w-full max-h-full object-contain transition-transform duration-200 pointer-events-none select-none"
+                              className="max-w-full max-h-full object-contain transition-transform duration-200 pointer-events-none select-none dark:brightness-[0.92]"
                             />
                           )}
                         </div>
@@ -768,7 +768,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                               onClick={() => handleMovePage(idx, idx - 1)}
                               disabled={idx === 0}
                               title="Move left"
-                              className="p-1 rounded hover:bg-slate-200 text-slate-600 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded hover:bg-slate-200 text-slate-600 dark:hover:bg-slate-800 dark:text-slate-300 disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowLeft className="w-3 h-3" />
                             </button>
@@ -777,7 +777,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                               onClick={() => handleMovePage(idx, idx + 1)}
                               disabled={idx === pages.length - 1}
                               title="Move right"
-                              className="p-1 rounded hover:bg-slate-200 text-slate-600 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded hover:bg-slate-200 text-slate-600 dark:hover:bg-slate-800 dark:text-slate-300 disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowRight className="w-3 h-3" />
                             </button>
@@ -788,7 +788,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                               type="button"
                               onClick={() => handleRotatePage(page.id)}
                               title="Rotate 90°"
-                              className="p-1 rounded hover:bg-slate-200 text-slate-700 cursor-pointer"
+                              className="p-1 rounded hover:bg-slate-200 text-slate-700 dark:hover:bg-slate-800 dark:text-slate-300 cursor-pointer"
                             >
                               <RotateCw className="w-3 h-3" />
                             </button>
@@ -796,7 +796,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                               type="button"
                               onClick={() => handleDuplicatePage(idx)}
                               title="Duplicate page"
-                              className="p-1 rounded hover:bg-slate-200 text-slate-700 cursor-pointer"
+                              className="p-1 rounded hover:bg-slate-200 text-slate-700 dark:hover:bg-slate-800 dark:text-slate-300 cursor-pointer"
                             >
                               <Copy className="w-3 h-3" />
                             </button>
@@ -804,7 +804,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                               type="button"
                               onClick={() => handleDeletePage(page.id)}
                               title="Delete page"
-                              className="p-1 rounded hover:bg-red-100 text-red-600 cursor-pointer"
+                              className="p-1 rounded hover:bg-red-100 text-red-600 dark:hover:bg-red-950/60 dark:text-red-400 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -820,28 +820,28 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
 
           {/* Right 4 cols: Split, Watermark, Page Numbers, Export */}
           <div className="lg:col-span-4 space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-4">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-4 space-y-4">
               <div>
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200">
                   Export &amp; Split ({pages.length} page{pages.length === 1 ? '' : 's'})
                 </h3>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                   Output Filename
                 </label>
                 <input
                   type="text"
                   value={outputName}
                   onChange={(e) => setOutputName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-amber-400"
                 />
               </div>
 
               {/* Range & Split */}
-              <div className="pt-2 border-t border-slate-100 space-y-2">
-                <label className="block text-[11px] font-semibold text-slate-600">
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                   Page Range (select or split, e.g. <code>1-3, 5</code>)
                 </label>
                 <div className="flex gap-1.5">
@@ -850,13 +850,13 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                     placeholder="1-3, 5"
                     value={rangeInput}
                     onChange={(e) => setRangeInput(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-amber-400"
                   />
                   <button
                     type="button"
                     disabled={pages.length === 0}
                     onClick={handleSelectRange}
-                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 disabled:opacity-40 cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
                   >
                     Select
                   </button>
@@ -867,36 +867,36 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                     type="button"
                     disabled={busy || pages.length === 0}
                     onClick={() => handleSplitZip('each')}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 py-2 px-2 disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 py-2 px-2 disabled:opacity-40 cursor-pointer"
                   >
-                    <Scissors className="w-3.5 h-3.5 text-amber-600" />
+                    <Scissors className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                     Split Each (ZIP)
                   </button>
                   <button
                     type="button"
                     disabled={busy || pages.length === 0 || !rangeInput.trim()}
                     onClick={() => handleSplitZip('ranges')}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 py-2 px-2 disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 py-2 px-2 disabled:opacity-40 cursor-pointer"
                   >
-                    <Scissors className="w-3.5 h-3.5 text-slate-600" />
+                    <Scissors className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
                     Split Ranges (ZIP)
                   </button>
                 </div>
               </div>
 
               {/* Watermark */}
-              <div className="pt-2 border-t border-slate-100">
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowWatermark((v) => !v)}
-                  className="w-full flex items-center justify-between text-xs font-bold text-slate-800 cursor-pointer py-1"
+                  className="w-full flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer py-1"
                 >
                   <span>Watermark {watermark.enabled ? '• On' : ''}</span>
                   <span className="text-[11px] text-slate-400">{showWatermark ? 'Hide' : 'Configure'}</span>
                 </button>
                 {showWatermark && (
                   <div className="mt-2 space-y-2.5 text-xs">
-                    <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={watermark.enabled}
@@ -911,10 +911,10 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                       value={watermark.text}
                       onChange={(e) => setWatermark((w) => ({ ...w, text: e.target.value }))}
                       placeholder="Watermark text"
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                      className="w-full rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-2.5 py-1.5 text-xs"
                     />
                     <div className="grid grid-cols-2 gap-2">
-                      <label className="text-[11px] text-slate-600">
+                      <label className="text-[11px] text-slate-600 dark:text-slate-400">
                         Opacity ({Math.round(watermark.opacity * 100)}%)
                         <input
                           type="range"
@@ -928,7 +928,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                           className="w-full"
                         />
                       </label>
-                      <label className="text-[11px] text-slate-600">
+                      <label className="text-[11px] text-slate-600 dark:text-slate-400">
                         Color
                         <input
                           type="color"
@@ -936,7 +936,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                           onChange={(e) =>
                             setWatermark((w) => ({ ...w, colorHex: e.target.value }))
                           }
-                          className="block w-full h-7 rounded border border-slate-300 cursor-pointer"
+                          className="block w-full h-7 rounded border border-slate-300 dark:border-slate-700 dark:bg-slate-950 cursor-pointer"
                         />
                       </label>
                     </div>
@@ -945,18 +945,18 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
               </div>
 
               {/* Page Numbers */}
-              <div className="pt-2 border-t border-slate-100">
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowPageNums((v) => !v)}
-                  className="w-full flex items-center justify-between text-xs font-bold text-slate-800 cursor-pointer py-1"
+                  className="w-full flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer py-1"
                 >
                   <span>Page Numbers {pageNumbers.enabled ? '• On' : ''}</span>
                   <span className="text-[11px] text-slate-400">{showPageNums ? 'Hide' : 'Configure'}</span>
                 </button>
                 {showPageNums && (
                   <div className="mt-2 space-y-2 text-xs">
-                    <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={pageNumbers.enabled}
@@ -972,7 +972,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                         onChange={(e) =>
                           setPageNumbers((pn) => ({ ...pn, position: e.target.value }))
                         }
-                        className="rounded-lg border border-slate-300 px-2 py-1.5 text-[11px]"
+                        className="rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-2 py-1.5 text-[11px]"
                       >
                         <option value="bottom-center">Bottom Center</option>
                         <option value="bottom-right">Bottom Right</option>
@@ -984,7 +984,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                         onChange={(e) =>
                           setPageNumbers((pn) => ({ ...pn, format: e.target.value }))
                         }
-                        className="rounded-lg border border-slate-300 px-2 py-1.5 text-[11px]"
+                        className="rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-2 py-1.5 text-[11px]"
                       >
                         <option value="page_n_of_total">Page 1 of N</option>
                         <option value="page_n">Page 1</option>
@@ -997,13 +997,13 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
               </div>
 
               {/* Primary Export Buttons */}
-              <div className="pt-3 border-t border-slate-200 space-y-2">
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
                 {selectedIds.size > 0 && (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => handleExportOrganizedPdf(true, false)}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-900 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs py-2.5 px-3 transition cursor-pointer disabled:opacity-50"
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-900 bg-white hover:bg-slate-50 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 font-bold text-xs py-2.5 px-3 transition cursor-pointer disabled:opacity-50"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Extract Selected ({selectedIds.size}) as PDF
@@ -1015,9 +1015,9 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                   disabled={busy || pages.length === 0}
                   data-testid="organizer-download-pdf-btn"
                   onClick={() => handleExportOrganizedPdf(false, false)}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-2.5 px-3 shadow-xs transition cursor-pointer disabled:opacity-50"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-bold text-xs py-2.5 px-3 shadow-xs transition cursor-pointer disabled:opacity-50"
                 >
-                  <Download className="w-4 h-4 text-amber-400" />
+                  <Download className="w-4 h-4 text-amber-400 dark:text-amber-600" />
                   {busy ? 'Building PDF...' : 'Download PDF'}
                 </button>
 
@@ -1044,7 +1044,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
       {subTab === 'img2pdf' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-8 space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 flex items-center justify-between gap-2">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-3.5 flex items-center justify-between gap-2">
               <label className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-3.5 py-2 shadow-xs transition cursor-pointer">
                 <Plus className="w-3.5 h-3.5" />
                 Add Images (PNG, JPG, WEBP)
@@ -1068,7 +1068,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                     imageItems.forEach((it) => it.previewUrl && URL.revokeObjectURL(it.previewUrl));
                     setImageItems([]);
                   }}
-                  className="px-2.5 py-1.5 rounded-lg border border-red-200 text-[11px] font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg border border-red-200 text-[11px] font-semibold text-red-700 hover:bg-red-50 dark:border-red-900/70 dark:text-red-400 dark:hover:bg-red-950/50 cursor-pointer"
                 >
                   Clear All
                 </button>
@@ -1089,17 +1089,17 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
               }}
               className={`rounded-2xl border-2 p-4 min-h-[300px] ${
                 imageItems.length === 0
-                  ? 'border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-center'
-                  : 'border-slate-200/90 bg-white shadow-sm'
+                  ? 'border-dashed border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 flex flex-col items-center justify-center text-center'
+                  : 'border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 shadow-sm'
               }`}
             >
               {imageItems.length === 0 ? (
                 <div className="max-w-sm space-y-2 py-10">
-                  <FileImage className="w-10 h-10 text-amber-600 mx-auto" />
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <FileImage className="w-10 h-10 text-amber-600 dark:text-amber-400 mx-auto" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Combine photos or scans into one PDF
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Drop PNG, JPG, or WEBP images here, reorder or rotate them, and export a clean PDF.
                   </p>
                 </div>
@@ -1108,12 +1108,12 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                   {imageItems.map((it, idx) => (
                     <div
                       key={it.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-2 flex flex-col justify-between"
+                      className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950/70 p-2 flex flex-col justify-between"
                     >
-                      <div className="text-[11px] font-bold text-slate-700 truncate mb-1">
+                      <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200 truncate mb-1">
                         #{idx + 1} • {it.file.name}
                       </div>
-                      <div className="aspect-[3/4] bg-white rounded-lg border border-slate-200 overflow-hidden flex items-center justify-center mb-2">
+                      <div className="aspect-[3/4] bg-white rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden flex items-center justify-center mb-2">
                         <img
                           src={it.previewUrl}
                           alt={it.file.name}
@@ -1127,7 +1127,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                             type="button"
                             onClick={() => handleMoveImageItem(idx, idx - 1)}
                             disabled={idx === 0}
-                            className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
+                            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-30 cursor-pointer"
                           >
                             <ArrowLeft className="w-3 h-3" />
                           </button>
@@ -1135,7 +1135,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                             type="button"
                             onClick={() => handleMoveImageItem(idx, idx + 1)}
                             disabled={idx === imageItems.length - 1}
-                            className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 cursor-pointer"
+                            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-30 cursor-pointer"
                           >
                             <ArrowRight className="w-3 h-3" />
                           </button>
@@ -1144,14 +1144,14 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                           <button
                             type="button"
                             onClick={() => handleRotateImageItem(it.id)}
-                            className="p-1 rounded hover:bg-slate-200 cursor-pointer"
+                            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
                           >
                             <RotateCw className="w-3 h-3" />
                           </button>
                           <button
                             type="button"
                             onClick={() => handleRemoveImageItem(it.id)}
-                            className="p-1 rounded hover:bg-red-100 text-red-600 cursor-pointer"
+                            className="p-1 rounded hover:bg-red-100 text-red-600 dark:hover:bg-red-950/60 dark:text-red-400 cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -1164,19 +1164,19 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
             </div>
           </div>
 
-          <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3.5">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+          <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-4 space-y-3.5">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 dark:text-slate-200">
               Image → PDF Settings
             </h3>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                 Page Size
               </label>
               <select
                 value={imgPageSize}
                 onChange={(e) => setImgPageSize(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-3 py-2 text-xs"
               >
                 <option value="a4">A4 (Standard)</option>
                 <option value="letter">US Letter</option>
@@ -1185,13 +1185,13 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                 Margin
               </label>
               <select
                 value={imgMarginPt}
                 onChange={(e) => setImgMarginPt(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-3 py-2 text-xs"
               >
                 <option value={0}>No Margin (Full Bleed)</option>
                 <option value={18}>Small (18 pt)</option>
@@ -1201,14 +1201,14 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                 Output Filename
               </label>
               <input
                 type="text"
                 value={imgOutputName}
                 onChange={(e) => setImgOutputName(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-3 py-2 text-xs"
               />
             </div>
 
@@ -1217,9 +1217,9 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                 type="button"
                 disabled={busy || imageItems.length === 0}
                 onClick={() => handleBuildImagesPdf(false)}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-2.5 px-3 transition cursor-pointer disabled:opacity-50"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-bold text-xs py-2.5 px-3 transition cursor-pointer disabled:opacity-50"
               >
-                <Download className="w-4 h-4 text-amber-400" />
+                <Download className="w-4 h-4 text-amber-400 dark:text-amber-600" />
                 {busy ? 'Creating PDF...' : 'Create & Download PDF'}
               </button>
               {onOpenInFill && (
@@ -1242,11 +1242,11 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
       {/* SUB-TAB 3: PDF -> IMAGES                                          */}
       {/* ================================================================= */}
       {subTab === 'pdf2img' && (
-        <div className="max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 space-y-5">
+        <div className="max-w-2xl mx-auto bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Export PDF Pages as Images</h3>
-              <p className="text-xs text-slate-500">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Export PDF Pages as Images</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Single page downloads directly; multi-page PDFs download as a .zip archive.
               </p>
             </div>
@@ -1255,17 +1255,17 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                 type="button"
                 disabled={busy}
                 onClick={handleLoadTemplateForImages}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 px-3 py-2 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 px-3 py-2 cursor-pointer"
               >
-                <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
+                <FolderOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 Use &ldquo;{activeTemplate.name.slice(0, 20)}&rdquo;
               </button>
             )}
           </div>
 
-          <label className="block rounded-2xl border-2 border-dashed border-slate-300 hover:border-amber-400 bg-slate-50/60 p-6 text-center cursor-pointer transition">
-            <Upload className="w-7 h-7 text-amber-600 mx-auto mb-2" />
-            <p className="text-xs font-bold text-slate-800">
+          <label className="block rounded-2xl border-2 border-dashed border-slate-300 hover:border-amber-400 bg-slate-50/60 dark:border-slate-700 dark:hover:border-amber-400 dark:bg-slate-950/60 p-6 text-center cursor-pointer transition">
+            <Upload className="w-7 h-7 text-amber-600 dark:text-amber-400 mx-auto mb-2" />
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
               {p2iSource
                 ? `${p2iSource.name} (${p2iSource.pageCount} page${p2iSource.pageCount === 1 ? '' : 's'})`
                 : 'Choose a PDF file to export as images'}
@@ -1285,11 +1285,11 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Format</label>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Format</label>
               <select
                 value={p2iFormat}
                 onChange={(e) => setP2iFormat(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-3 py-2 text-xs"
               >
                 <option value="png">PNG (Lossless)</option>
                 <option value="jpeg">JPG (Compact)</option>
@@ -1297,13 +1297,13 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                 Resolution
               </label>
               <select
                 value={p2iScale}
                 onChange={(e) => setP2iScale(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 px-3 py-2 text-xs"
               >
                 <option value={1.5}>Standard (1.5x)</option>
                 <option value={2}>High (2x)</option>
@@ -1311,7 +1311,7 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                 Pages (blank = all)
               </label>
               <input
@@ -1319,20 +1319,20 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
                 placeholder="e.g. 1-3, 5"
                 value={p2iRange}
                 onChange={(e) => setP2iRange(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-slate-300 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 px-3 py-2 text-xs"
               />
             </div>
           </div>
 
           {p2iProgress && (
             <div className="space-y-1">
-              <div className="flex justify-between text-[11px] font-semibold text-slate-600">
+              <div className="flex justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                 <span>Rendering pages...</span>
                 <span>
                   {p2iProgress.done} / {p2iProgress.total}
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                 <div
                   className="h-full bg-amber-400 transition-all"
                   style={{
@@ -1347,9 +1347,9 @@ export default function PdfOrganizer({ activeTemplate, initialHandoff, onOpenInF
             type="button"
             disabled={busy || !p2iSource}
             onClick={handleExportPdfToImages}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-3 px-4 transition cursor-pointer disabled:opacity-50"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-bold text-xs py-3 px-4 transition cursor-pointer disabled:opacity-50"
           >
-            <Download className="w-4 h-4 text-amber-400" />
+            <Download className="w-4 h-4 text-amber-400 dark:text-amber-600" />
             {busy ? 'Rendering Images...' : 'Export & Download Images'}
           </button>
         </div>
