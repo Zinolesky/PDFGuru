@@ -92,7 +92,7 @@ export default function PdfPageCanvas({
     <div
       ref={containerRef}
       data-testid="pdf-interactive-surface"
-      className={`relative bg-white shadow-xl rounded-lg overflow-hidden border border-slate-300 select-none ${
+      className={`relative bg-white shadow-xl dark:shadow-black/50 rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 select-none ${
         touchNone ? 'touch-none' : ''
       }`}
       style={{
@@ -102,9 +102,9 @@ export default function PdfPageCanvas({
       {...interactiveProps}
     >
       {loading && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-900/10 backdrop-blur-[1px]">
-          <div className="w-8 h-8 border-3 border-slate-900 border-t-transparent rounded-full animate-spin mb-2" />
-          <span className="text-xs font-semibold text-slate-700 bg-white/90 px-3 py-1 rounded-full shadow">
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-900/10 dark:bg-slate-950/50 backdrop-blur-[1px]">
+          <div className="w-8 h-8 border-3 border-slate-900 border-t-transparent dark:border-amber-400 dark:border-t-transparent rounded-full animate-spin mb-2" />
+          <span className="text-xs font-semibold text-slate-700 bg-white/90 dark:bg-slate-900/95 dark:text-slate-200 px-3 py-1 rounded-full shadow">
             Rendering PDF Page {pageNumber}...
           </span>
         </div>
@@ -114,13 +114,13 @@ export default function PdfPageCanvas({
         <img
           src={fallbackImageUrl}
           alt={`PDF Page ${pageNumber}`}
-          className="w-full h-full object-contain pointer-events-none block"
+          className="w-full h-full object-contain pointer-events-none block dark:brightness-[0.92] dark:contrast-[1.03]"
           draggable={false}
         />
       ) : (
         <canvas
           ref={canvasRef}
-          className="w-full h-full block pointer-events-none"
+          className="w-full h-full block pointer-events-none dark:brightness-[0.92] dark:contrast-[1.03]"
         />
       )}
 

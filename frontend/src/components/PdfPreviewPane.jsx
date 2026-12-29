@@ -353,11 +353,11 @@ export default function PdfPreviewPane({
   const canvasScale = surfaceWidthPx / Math.max(1, pageDims.width || 595);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3.5">
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-4 space-y-3.5">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-bold text-slate-900">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             {adjustMode
               ? 'Move Answers'
               : generatedPdfUrl
@@ -365,12 +365,12 @@ export default function PdfPreviewPane({
               : 'Preview'}
           </h2>
           {generatedPdfUrl && !adjustMode && (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70">
               Stamped
             </span>
           )}
           {adjustMode && (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-800/70">
               Drag or Arrow-Nudge
             </span>
           )}
@@ -386,7 +386,7 @@ export default function PdfPreviewPane({
               className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border transition cursor-pointer ${
                 adjustMode
                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
-                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 dark:text-amber-200 dark:border-amber-800/70'
               }`}
             >
               {adjustMode ? <Check className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
@@ -404,7 +404,7 @@ export default function PdfPreviewPane({
             <button
               type="button"
               onClick={onResetPreview}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Back to blank
@@ -416,8 +416,8 @@ export default function PdfPreviewPane({
                 onClick={() => setShowBoxes((v) => !v)}
                 className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border transition cursor-pointer ${
                   showBoxes
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700'
                 }`}
               >
                 {showBoxes ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -427,7 +427,7 @@ export default function PdfPreviewPane({
                 <button
                   type="button"
                   onClick={onOpenMapper}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 dark:text-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 px-2.5 py-1 rounded-lg transition cursor-pointer"
                 >
                   <Sliders className="w-3.5 h-3.5" />
                   Adjust
@@ -441,12 +441,12 @@ export default function PdfPreviewPane({
       {/* Move Answers Action & Zoom Toolbar */}
       {adjustMode && (
         <div
-          className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 space-y-2"
+          className="rounded-xl border border-amber-200 bg-amber-50/60 dark:border-amber-800/60 dark:bg-amber-950/30 p-2.5 space-y-2"
           data-testid="move-answers-toolbar"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1">
-              <span className="text-[11px] font-semibold text-slate-600 mr-1">Zoom:</span>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mr-1">Zoom:</span>
               {ZOOM_LEVELS.map((z) => (
                 <button
                   key={z}
@@ -454,8 +454,8 @@ export default function PdfPreviewPane({
                   onClick={() => setZoom(z)}
                   className={`px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer transition ${
                     zoom === z
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                      ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-800'
                   }`}
                 >
                   {z}x
@@ -465,7 +465,7 @@ export default function PdfPreviewPane({
                 <button
                   type="button"
                   onClick={() => adjustAllFontSizes(-1)}
-                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                   title="Decrease font size of all text fields"
                 >
                   All A-
@@ -473,7 +473,7 @@ export default function PdfPreviewPane({
                 <button
                   type="button"
                   onClick={() => adjustAllFontSizes(1)}
-                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                   title="Increase font size of all text fields"
                 >
                   All A+
@@ -485,8 +485,8 @@ export default function PdfPreviewPane({
                   onClick={() => setShowUnfilledInMove((v) => !v)}
                   className={`ml-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border cursor-pointer transition ${
                     showUnfilledInMove
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-800'
                   }`}
                 >
                   {showUnfilledInMove ? 'Filled only' : 'Show all slots'}
@@ -499,7 +499,7 @@ export default function PdfPreviewPane({
                 type="button"
                 disabled={undoStack.length === 0}
                 onClick={handleUndo}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
                 title="Undo last move (Ctrl+Z)"
               >
                 <Undo2 className="w-3 h-3" />
@@ -512,7 +512,7 @@ export default function PdfPreviewPane({
                     setUndoStack([]);
                     onResetPositions();
                   }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-600 hover:text-slate-900 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-600 hover:text-slate-900 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:text-slate-100 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
                   Reset
@@ -524,10 +524,10 @@ export default function PdfPreviewPane({
                   disabled={savingPositions}
                   onClick={onSavePositionsToTemplate}
                   data-testid="save-positions-template-btn"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-white cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 cursor-pointer disabled:opacity-50"
                   title="Persist moved positions for future fills of this PDF"
                 >
-                  <Save className="w-3 h-3 text-amber-400" />
+                  <Save className="w-3 h-3 text-amber-400 dark:text-amber-600" />
                   {savingPositions ? 'Saving...' : 'Save as Default'}
                 </button>
               )}
@@ -548,8 +548,8 @@ export default function PdfPreviewPane({
 
           {/* Selected Item Fine Nudge Controls */}
           {selectedItem ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-amber-200/70">
-              <span className="text-[11px] font-semibold text-slate-800 truncate max-w-[240px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-amber-200/70 dark:border-amber-800/50">
+              <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate max-w-[240px]">
                 Selected:{' '}
                 {selectedItem.mapping.label ||
                   humanizeFieldKey(selectedItem.mapping.field_key)}
@@ -565,7 +565,7 @@ export default function PdfPreviewPane({
                       <button
                         type="button"
                         onClick={() => adjustSelectedFontSize(-1)}
-                        className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                         title="Smaller font (-1pt)"
                       >
                         A-
@@ -573,7 +573,7 @@ export default function PdfPreviewPane({
                       <button
                         type="button"
                         onClick={() => adjustSelectedFontSize(1)}
-                        className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                         title="Larger font (+1pt)"
                       >
                         A+
@@ -583,7 +583,7 @@ export default function PdfPreviewPane({
                 <button
                   type="button"
                   onClick={() => nudgeSelected(-0.002, 0)}
-                  className="p-1 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  className="p-1 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                   title="Nudge Left"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
@@ -591,7 +591,7 @@ export default function PdfPreviewPane({
                 <button
                   type="button"
                   onClick={() => nudgeSelected(0, -0.002)}
-                  className="p-1 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  className="p-1 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                   title="Nudge Up"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
@@ -599,7 +599,7 @@ export default function PdfPreviewPane({
                 <button
                   type="button"
                   onClick={() => nudgeSelected(0, 0.002)}
-                  className="p-1 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  className="p-1 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                   title="Nudge Down"
                 >
                   <ArrowDown className="w-3.5 h-3.5" />
@@ -607,7 +607,7 @@ export default function PdfPreviewPane({
                 <button
                   type="button"
                   onClick={() => nudgeSelected(0.002, 0)}
-                  className="p-1 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  className="p-1 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                   title="Nudge Right"
                 >
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -615,7 +615,7 @@ export default function PdfPreviewPane({
               </div>
             </div>
           ) : (
-            <p className="text-[11px] text-amber-900/80">
+            <p className="text-[11px] text-amber-900/80 dark:text-amber-200/90">
               Tap or drag any answer or checkmark on the page below to nudge it into place.
             </p>
           )}
@@ -630,9 +630,9 @@ export default function PdfPreviewPane({
               type="button"
               onClick={onDownloadPdf}
               data-testid="download-pdf-btn"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs py-2.5 px-3 shadow-xs transition cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 font-semibold text-xs py-2.5 px-3 shadow-xs transition cursor-pointer"
             >
-              <Download className="w-4 h-4 text-amber-400" />
+              <Download className="w-4 h-4 text-amber-400 dark:text-amber-600" />
               Download PDF
             </button>
             <button
@@ -646,12 +646,12 @@ export default function PdfPreviewPane({
             </button>
           </div>
           {onToggleAdjustMode && activeMappingsList.length > 0 && (
-            <p className="text-[11px] text-slate-500 text-center">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
               Need tighter placement? Click{' '}
               <button
                 type="button"
                 onClick={onToggleAdjustMode}
-                className="font-semibold text-amber-800 underline cursor-pointer"
+                className="font-semibold text-amber-800 dark:text-amber-400 underline cursor-pointer"
               >
                 Move Answers
               </button>{' '}
@@ -663,9 +663,9 @@ export default function PdfPreviewPane({
 
       {/* Always-Available Zoom & Global Text Size Strip */}
       {!adjustMode && (activeTemplate || generatedPdfUrl) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 dark:bg-slate-950/70 dark:border-slate-800 rounded-xl px-3 py-1.5 text-[11px]">
           <div className="flex items-center gap-1">
-            <span className="font-semibold text-slate-600 mr-1">Zoom:</span>
+            <span className="font-semibold text-slate-600 dark:text-slate-400 mr-1">Zoom:</span>
             {ZOOM_LEVELS.map((z) => (
               <button
                 key={z}
@@ -674,8 +674,8 @@ export default function PdfPreviewPane({
                 onClick={() => setZoom(z)}
                 className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition ${
                   zoom === z
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                    ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-800'
                 }`}
               >
                 {z}x
@@ -685,7 +685,7 @@ export default function PdfPreviewPane({
 
           {onChangeTextSizePreset && (
             <div className="flex items-center gap-1">
-              <span className="font-semibold text-slate-600 mr-1">Text:</span>
+              <span className="font-semibold text-slate-600 dark:text-slate-400 mr-1">Text:</span>
               {[
                 { id: 'normal', label: 'Normal' },
                 { id: 'large', label: 'Large' },
@@ -700,7 +700,7 @@ export default function PdfPreviewPane({
                   className={`px-2 py-0.5 rounded-md font-bold cursor-pointer transition disabled:opacity-50 ${
                     textSizePreset === opt.id
                       ? 'bg-amber-400 text-slate-950'
-                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-800'
                   }`}
                 >
                   {opt.label}
@@ -713,17 +713,17 @@ export default function PdfPreviewPane({
 
       {/* Minimal Multi-Page Navigation */}
       {totalTemplatePages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 rounded-xl px-3 py-1.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 dark:bg-slate-800/80 rounded-xl px-3 py-1.5 text-xs">
           <div className="flex items-center gap-1">
             <button
               type="button"
               disabled={previewPage <= 1}
               onClick={() => onPreviewPageChange(Math.max(1, previewPage - 1))}
-              className="p-1 rounded-lg hover:bg-white text-slate-700 disabled:opacity-40 cursor-pointer"
+              className="p-1 rounded-lg hover:bg-white text-slate-700 dark:hover:bg-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="font-semibold text-slate-700 px-1.5">
+            <span className="font-semibold text-slate-700 dark:text-slate-200 px-1.5">
               {previewPage} / {totalTemplatePages}
             </span>
             <button
@@ -732,7 +732,7 @@ export default function PdfPreviewPane({
               onClick={() =>
                 onPreviewPageChange(Math.min(totalTemplatePages, previewPage + 1))
               }
-              className="p-1 rounded-lg hover:bg-white text-slate-700 disabled:opacity-40 cursor-pointer"
+              className="p-1 rounded-lg hover:bg-white text-slate-700 dark:hover:bg-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -746,8 +746,8 @@ export default function PdfPreviewPane({
                 onClick={() => onPreviewPageChange(pg)}
                 className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
                   previewPage === pg
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-white text-slate-600 hover:bg-slate-200'
+                    ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950'
+                    : 'bg-white text-slate-600 hover:bg-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-700'
                 }`}
               >
                 P.{pg}
