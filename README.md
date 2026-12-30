@@ -2,7 +2,7 @@
 
 **Live App:** [https://pdfguru-liart.vercel.app](https://pdfguru-liart.vercel.app)
 
-**PDFGuru** — Universal PDF Scraper, Form Filler, Visual Editor, Page Organizer & Multi-Format Converter PWA across four main tabs: **`Fill | Edit | Organize | Convert`** (`Adjust Boxes` opens inside `Fill`).
+**PDFGuru** — Universal PDF Scraper, Form Filler, Visual Editor, Page Organizer & Multi-Format Converter PWA across four main tabs: **`Fill | Edit | Organize | Convert`** (`Adjust Boxes` opens inside `Fill`), featuring **full Dark Mode** (anti-FOUC theme toggle across all 4 tabs), **always-on preview zoom**, and persistent **Normal / Large / XL** global text size presets (`font_scale`).
 
 ---
 
