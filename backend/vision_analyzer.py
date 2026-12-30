@@ -1130,12 +1130,82 @@ def _should_escalate_to_strong(
     if page_fields:
         if _avg_field_confidence(page_fields) < 0.78:
             return True
-        if blank_count >= 6 and len(page_fields) < blank_count * 0.65 and faq_lines < 2:
+        if (
+            blank_count >= 6
+            and len(page_fields) < blank_count * 0.55
+            and (blank_count - len(page_fields)) >= 3
+            and faq_lines < 2
+        ):
             return True
         return False
     if blank_count < 4:
         return False
     return faq_lines < 2
+
+
+def _call_single_page_with_timeout(
+    client: Any,
+    model_name: str,
+    png_bytes: bytes,
+    page_scrape: Dict[str, Any],
+    timeout_s: Optional[float] = None,
+) -> Tuple[int, List[Dict[str, Any]], Optional[str], List[Dict[str, str]], Optional[str], Optional[str]]:
+    page_num = page_scrape["page_number"]
+    token = _CURRENT_VISION_TIMEOUT_S.set(timeout_s) if timeout_s is not None else None
+    try:
+        return _analyze_single_page_vision(client, model_name, png_bytes, page_scrape)
+    except Exception as exc:
+        return page_num, [], None, [], None, str(exc)
+    finally:
+        if token is not None:
+            _CURRENT_VISION_TIMEOUT_S.reset(token)
+
+
+def _analyze_single_page_initial(
+    client: Any,
+    png_bytes: bytes,
+    page_scrape: Dict[str, Any],
+    prefer_strong: bool = False,
+) -> Tuple[int, List[Dict[str, Any]], Optional[str], List[Dict[str, str]], Optional[str], Optional[str], str]:
+    """
+    Wave 1 Vision pass for one page:
+      - Selects initial model by page difficulty
+      - Falls back from strong -> fast on 429 / timeout errors
+    """
+    fast_model = get_vision_fast_model_name()
+    strong_model = get_vision_strong_model_name()
+    initial_model = _select_initial_vision_model(page_scrape, prefer_strong=prefer_strong)
+    used_model = initial_model
+
+    init_timeout_s = 22.0 if (IS_VERCEL and initial_model == strong_model and strong_model != fast_model) else None
+    res = _call_single_page_with_timeout(client, initial_model, png_bytes, page_scrape, timeout_s=init_timeout_s)
+    pnum, page_fields, summary, kvs, ocr_txt, page_err = res
+
+    # Layer 3a: Quota/rate-limit or timeout fallback from strong -> fast
+    if page_err and initial_model == strong_model and strong_model != fast_model:
+        if _is_rate_limit_or_timeout_error(page_err):
+            fb_res = _call_single_page_with_timeout(client, fast_model, png_bytes, page_scrape)
+            if not fb_res[5]:
+                pnum, page_fields, summary, kvs, ocr_txt, page_err = fb_res
+                used_model = fast_model
+
+    return pnum, page_fields, summary, kvs, ocr_txt, page_err, used_model
+
+
+def _should_accept_strong_upgrade(
+    cur_fields: List[Dict[str, Any]],
+    esc_fields: List[Dict[str, Any]],
+) -> bool:
+    return bool(
+        (not cur_fields and esc_fields)
+        or (
+            esc_fields
+            and (
+                len(esc_fields) > len(cur_fields)
+                or _avg_field_confidence(esc_fields) >= _avg_field_confidence(cur_fields)
+            )
+        )
+    )
 
 
 def _analyze_single_page_vision_with_orchestration(
@@ -1151,51 +1221,31 @@ def _analyze_single_page_vision_with_orchestration(
       - Falls back from strong -> fast on 429 / timeout errors
       - Escalates from fast -> strong when confidence < 0.78 or obvious blanks were missed
     """
-    page_num = page_scrape["page_number"]
     routing = get_vision_routing_mode()
     fast_model = get_vision_fast_model_name()
     strong_model = get_vision_strong_model_name()
-    initial_model = _select_initial_vision_model(page_scrape, prefer_strong=prefer_strong)
-    used_model = initial_model
 
-    def _safe_call(m_name: str):
-        try:
-            return _analyze_single_page_vision(client, m_name, png_bytes, page_scrape)
-        except Exception as exc:
-            return page_num, [], None, [], None, str(exc)
-
-    res = _safe_call(initial_model)
-    pnum, page_fields, summary, kvs, ocr_txt, page_err = res
-
-    # Layer 3a: Quota/rate-limit or timeout fallback from strong -> fast
-    if page_err and initial_model == strong_model and strong_model != fast_model:
-        if _is_rate_limit_or_timeout_error(page_err):
-            fb_res = _safe_call(fast_model)
-            if not fb_res[5]:
-                pnum, page_fields, summary, kvs, ocr_txt, page_err = fb_res
-                used_model = fast_model
+    pnum, page_fields, summary, kvs, ocr_txt, page_err, used_model = _analyze_single_page_initial(
+        client, png_bytes, page_scrape, prefer_strong=prefer_strong
+    )
 
     # Layer 3b: Confidence / missed-blank escalation from fast -> strong
+    remaining = VISION_TOTAL_BUDGET_S - (time.monotonic() - started_at)
     if (
         not page_err
         and routing == "orchestrated"
-        and initial_model == fast_model
+        and used_model == fast_model
         and fast_model != strong_model
-        and (VISION_TOTAL_BUDGET_S - (time.monotonic() - started_at)) >= 14.0
+        and remaining >= 20.0
         and _should_escalate_to_strong(page_fields, page_scrape)
     ):
-        esc_res = _safe_call(strong_model)
-        if not esc_res[5]:
-            esc_fields = esc_res[1]
-            if (not page_fields and esc_fields) or (
-                esc_fields
-                and (
-                    len(esc_fields) > len(page_fields)
-                    or _avg_field_confidence(esc_fields) >= _avg_field_confidence(page_fields)
-                )
-            ):
-                pnum, page_fields, summary, kvs, ocr_txt, page_err = esc_res
-                used_model = strong_model
+        esc_timeout_s = min(20.0, max(8.0, remaining - 4.0))
+        esc_res = _call_single_page_with_timeout(
+            client, strong_model, png_bytes, page_scrape, timeout_s=esc_timeout_s
+        )
+        if not esc_res[5] and _should_accept_strong_upgrade(page_fields, esc_res[1]):
+            pnum, page_fields, summary, kvs, ocr_txt, page_err = esc_res
+            used_model = strong_model
 
     return pnum, page_fields, summary, kvs, ocr_txt, page_err, used_model
 
@@ -1206,7 +1256,10 @@ def analyze_pages_with_vision(
     prefer_strong: bool = False,
 ) -> Dict[str, Any]:
     """
-    Runs concurrent Gemini Vision + Geometry-Snapping analysis across candidate PDF pages.
+    Runs two-wave concurrent Gemini Vision + Geometry-Snapping analysis across candidate PDF pages:
+      - Wave 1: Primary Vision pass on all candidate pages (fast/strong routing + strong->fast fallback)
+      - Wave 2: Non-destructive strong escalation on up to 2 lowest-confidence/missed-blank pages;
+                escalation errors or timeouts silently preserve Wave 1's Vision result.
     Returns a dict containing detected mappings, inspected_pages (including pages confirmed
     read-only), page_summaries, page_key_values, page_ocr_text, warning, model_used, and models_by_page.
     """
@@ -1257,15 +1310,18 @@ def analyze_pages_with_vision(
     page_ocr_text: Dict[int, str] = {}
     models_by_page: Dict[int, str] = {}
     errors: List[str] = []
+    inputs_by_page: Dict[int, Tuple[bytes, Dict[str, Any]]] = {
+        ps["page_number"]: (png, ps) for png, ps in rendered_inputs
+    }
 
-    pool = ThreadPoolExecutor(max_workers=min(4, max(1, len(rendered_inputs))))
+    # Wave 1: Primary Vision pass across all candidate pages
+    pool = ThreadPoolExecutor(max_workers=min(6, max(1, len(rendered_inputs))))
     futures = {
         pool.submit(
-            _analyze_single_page_vision_with_orchestration,
+            _analyze_single_page_initial,
             client,
             png,
             ps,
-            started_at,
             prefer_strong,
         ): ps["page_number"]
         for png, ps in rendered_inputs
@@ -1291,9 +1347,67 @@ def analyze_pages_with_vision(
                 errors.append(f"Page {pnum}: {exc}")
     except TimeoutError:
         unfinished = [str(pnum) for f, pnum in futures.items() if not f.done()]
-        errors.append(f"Vision time budget reached (remaining pages {', '.join(unfinished)} used fast geometry fallback)")
+        errors.append(
+            f"Vision time budget reached (remaining pages {', '.join(unfinished)} used fast geometry fallback)"
+        )
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+
+    # Wave 2: Strictly non-destructive strong escalation on up to 2 fast-model pages
+    routing = get_vision_routing_mode()
+    fast_model = get_vision_fast_model_name()
+    strong_model = get_vision_strong_model_name()
+    remaining = VISION_TOTAL_BUDGET_S - (time.monotonic() - started_at)
+    if routing == "orchestrated" and fast_model != strong_model and remaining >= 20.0:
+        esc_candidates: List[Tuple[float, int, int]] = []
+        for pnum in sorted(inspected_pages):
+            if models_by_page.get(pnum) != fast_model:
+                continue
+            cur_fields = by_page.get(pnum, [])
+            _, ps = inputs_by_page[pnum]
+            if _should_escalate_to_strong(cur_fields, ps):
+                esc_candidates.append((_avg_field_confidence(cur_fields), len(cur_fields), pnum))
+
+        if esc_candidates:
+            esc_candidates.sort(key=lambda item: (item[0], item[1]))
+            selected_pnums = [item[2] for item in esc_candidates[:2]]
+            esc_timeout_s = min(20.0, max(8.0, remaining - 4.0))
+            esc_pool = ThreadPoolExecutor(max_workers=min(2, len(selected_pnums)))
+            esc_futures = {
+                esc_pool.submit(
+                    _call_single_page_with_timeout,
+                    client,
+                    strong_model,
+                    inputs_by_page[pnum][0],
+                    inputs_by_page[pnum][1],
+                    esc_timeout_s,
+                ): pnum
+                for pnum in selected_pnums
+            }
+            try:
+                for fut in as_completed(esc_futures, timeout=max(5.0, remaining - 2.0)):
+                    pnum = esc_futures[fut]
+                    try:
+                        esc_num, esc_fields, esc_summary, esc_kvs, esc_ocr, esc_err = fut.result()
+                        if not esc_err and _should_accept_strong_upgrade(
+                            by_page.get(esc_num, []), esc_fields
+                        ):
+                            by_page[esc_num] = esc_fields
+                            models_by_page[esc_num] = strong_model
+                            if esc_summary:
+                                page_summaries[esc_num] = esc_summary
+                            if esc_kvs:
+                                page_key_values[esc_num] = esc_kvs
+                            if esc_ocr:
+                                page_ocr_text[esc_num] = esc_ocr
+                    except Exception:
+                        # Keep Wave 1's completed fast Vision result untouched
+                        pass
+            except TimeoutError:
+                # Keep Wave 1's completed fast Vision results untouched — no false timeout banner
+                pass
+            finally:
+                esc_pool.shutdown(wait=False, cancel_futures=True)
 
     ordered_mappings: List[Dict[str, Any]] = []
     for _, ps in rendered_inputs:
