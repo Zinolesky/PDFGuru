@@ -5,6 +5,7 @@ import re
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import ContextVar
 from typing import Any, Dict, List, Literal, Optional, Tuple
 import pymupdf
 from dotenv import load_dotenv
@@ -23,8 +24,11 @@ DEFAULT_VISION_MODEL = (
 )
 IS_VERCEL = os.getenv("VERCEL") == "1"
 MAX_VISION_PAGES = int(os.getenv("MAX_VISION_PAGES", "10" if IS_VERCEL else "20"))
-GEMINI_VISION_TIMEOUT_MS = int(os.getenv("GEMINI_VISION_TIMEOUT_MS", "30000" if IS_VERCEL else "45000"))
+GEMINI_VISION_TIMEOUT_MS = int(os.getenv("GEMINI_VISION_TIMEOUT_MS", "24000" if IS_VERCEL else "45000"))
 VISION_TOTAL_BUDGET_S = float(os.getenv("VISION_TOTAL_BUDGET_S", "90.0" if IS_VERCEL else "110.0"))
+_CURRENT_VISION_TIMEOUT_S: ContextVar[Optional[float]] = ContextVar(
+    "_CURRENT_VISION_TIMEOUT_S", default=None
+)
 
 OPTION_SUFFIX_RE = re.compile(
     r"_(?:yes|no|none|n_a|na|true|false|ongoing|completed|exempted|male|female|other)$"
@@ -934,6 +938,13 @@ def _analyze_single_page_vision(
         f"Return a JSON object matching the required schema."
     )
 
+    override_timeout_s = _CURRENT_VISION_TIMEOUT_S.get()
+    effective_timeout_s = (
+        max(5.0, float(override_timeout_s))
+        if override_timeout_s is not None
+        else max(8.0, GEMINI_VISION_TIMEOUT_MS / 1000.0)
+    )
+
     interaction = client.interactions.create(
         model=model_name,
         system_instruction=VISION_SYSTEM_PROMPT,
@@ -952,6 +963,7 @@ def _analyze_single_page_vision(
             "schema": PageVisionAnalysis.model_json_schema(),
         },
         store=False,
+        timeout=effective_timeout_s,
     )
 
     raw_json = getattr(interaction, "output_text", None)
