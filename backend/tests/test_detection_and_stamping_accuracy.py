@@ -462,6 +462,10 @@ def test_vision_geometry_reconciliation_rejects_speculative_colon_and_faq_lines(
     page.draw_rect(pymupdf.Rect(30, 50, 220, 72), color=None, fill=(0.05, 0.05, 0.05))
     page.insert_text((38, 65), "PAYMENT DETAILS", fontsize=10, fontname="hebo", color=(1, 1, 1))
 
+    # Vision-detected anchor field so reconciliation runs on this non-readonly page
+    page.insert_text((35, 92), "Member's Name:", fontsize=10, fontname="helv")
+    page.draw_line(pymupdf.Point(120, 94), pymupdf.Point(540, 94), color=(0.2, 0.2, 0.2), width=0.8)
+
     # Real missed underline field (must be recovered with readable font_size >= 11.5)
     page.insert_text((35, 120), "Residential Address:", fontsize=10, fontname="helv")
     page.draw_line(pymupdf.Point(145, 122), pymupdf.Point(540, 122), color=(0.2, 0.2, 0.2), width=0.8)
@@ -479,7 +483,21 @@ def test_vision_geometry_reconciliation_rejects_speculative_colon_and_faq_lines(
 
     def fake_vision(pdf_path, candidate_pages, prefer_strong=False):
         return {
-            "mappings": [],
+            "mappings": [
+                {
+                    "page_number": 1,
+                    "field_key": "members_name",
+                    "label": "Member's Name",
+                    "question_text": "Member's Name:",
+                    "type": "text",
+                    "x_pct": 120 / 595,
+                    "y_pct": 80 / 842,
+                    "width_pct": 420 / 595,
+                    "height_pct": 15 / 842,
+                    "font_size": 11.5,
+                    "detection_source": "vision_snapped",
+                }
+            ],
             "inspected_pages": {1},
             "page_summaries": {1: "Payment & FAQ"},
             "page_key_values": {},
