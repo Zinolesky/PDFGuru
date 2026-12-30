@@ -454,3 +454,101 @@ def test_generate_pdf_accepts_font_scale_form_field():
         return 0.0
 
     assert _cid_size(r_xl.content) > _cid_size(r_norm.content) * 1.25
+
+
+def test_vision_geometry_reconciliation_rejects_speculative_colon_and_faq_lines(monkeypatch):
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.draw_rect(pymupdf.Rect(30, 50, 220, 72), color=None, fill=(0.05, 0.05, 0.05))
+    page.insert_text((38, 65), "PAYMENT DETAILS", fontsize=10, fontname="hebo", color=(1, 1, 1))
+
+    # Real missed underline field (must be recovered with readable font_size >= 11.5)
+    page.insert_text((35, 120), "Residential Address:", fontsize=10, fontname="helv")
+    page.draw_line(pymupdf.Point(145, 122), pymupdf.Point(540, 122), color=(0.2, 0.2, 0.2), width=0.8)
+
+    # Read-only colon line & FAQ question with NO underline/box (must NOT be recovered)
+    page.insert_text((35, 180), "All payments should be made to:", fontsize=10, fontname="helv")
+    page.insert_text(
+        (35, 240),
+        "CAN I RECONTRIBUTE MY CAPITAL AT MATURITY?",
+        fontsize=10,
+        fontname="hebo",
+    )
+
+    monkeypatch.setattr(pdf_analyzer, "get_gemini_api_key", lambda: "fake-key")
+
+    def fake_vision(pdf_path, candidate_pages, prefer_strong=False):
+        return {
+            "mappings": [],
+            "inspected_pages": {1},
+            "page_summaries": {1: "Payment & FAQ"},
+            "page_key_values": {},
+            "page_ocr_text": {},
+            "warning": None,
+            "model_used": "gemini-3.5-flash-lite",
+            "models_by_page": {1: "gemini-3.5-flash-lite"},
+        }
+
+    monkeypatch.setattr(pdf_analyzer, "analyze_pages_with_vision", fake_vision)
+
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "no_speculative_reconcile.pdf")
+        doc.save(p)
+        doc.close()
+        res = pdf_analyzer.analyze_pdf_document(p, use_vision=True)
+
+    labels = [m["label"].lower() for m in res["mappings"]]
+    assert any("residential" in lbl for lbl in labels)
+    addr = next(m for m in res["mappings"] if "residential" in m["label"].lower())
+    assert float(addr.get("font_size") or 0) >= 11.5
+    assert not any("payments should be made" in lbl for lbl in labels)
+    assert not any("recontribute" in lbl for lbl in labels)
+
+
+def test_generate_pdf_single_request_with_stale_template_id_and_blob_url(monkeypatch):
+    import json
+    from fastapi.testclient import TestClient
+    import main
+
+    main.SQLModel.metadata.create_all(main.engine)
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.draw_rect(pymupdf.Rect(100, 92, 420, 118), color=(0.5, 0.5, 0.5), fill=(1, 1, 1))
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    async def fake_download(url: str) -> bytes:
+        assert "blob.vercel-storage.com" in url
+        return pdf_bytes
+
+    monkeypatch.setattr(main, "_download_private_blob", fake_download)
+    mappings = [
+        {
+            "type": "text",
+            "field_key": "full_name",
+            "label": "Full Name",
+            "page_number": 1,
+            "x_pct": 100 / 595,
+            "y_pct": 92 / 842,
+            "width_pct": 320 / 595,
+            "height_pct": 26 / 842,
+            "font_size": 12.0,
+        }
+    ]
+    with TestClient(main.app) as client:
+        res = client.post(
+            "/api/generate-pdf",
+            data={
+                "template_id": "999991",
+                "blob_url": "https://abc123.private.blob.vercel-storage.com/landvest.pdf",
+                "document_name": "Landvest Form",
+                "form_data": json.dumps({"full_name": "CYNTHIA TAIGBENU"}),
+                "mappings_json": json.dumps(mappings),
+            },
+        )
+    assert res.status_code == 200, res.text
+    out_doc = pymupdf.open(stream=res.content, filetype="pdf")
+    try:
+        assert "CYNTHIA TAIGBENU" in out_doc[0].get_text("text")
+    finally:
+        out_doc.close()
