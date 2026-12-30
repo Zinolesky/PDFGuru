@@ -1257,7 +1257,15 @@ async def generate_pdf_endpoint(
         )
 
     if template is not None:
-        pdf_path = await _ensure_local_pdf_path(template)
+        try:
+            pdf_path = await _ensure_local_pdf_path(template)
+        except HTTPException as exc:
+            if exc.status_code == 404 and (pdf_upload is not None or blob_url_str):
+                template = None
+            else:
+                raise
+
+    if template is not None:
         mappings = session.exec(
             select(FieldMapping).where(FieldMapping.template_id == template.id)
         ).all()
