@@ -302,3 +302,128 @@ def test_faq_occupied_text_rejected_and_sections_disambiguated_roundtrip(monkeyp
     finally:
         if os.path.exists(pdf_path):
             os.remove(pdf_path)
+
+
+def test_wave2_escalation_timeout_preserves_wave1_fast_vision_result(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-fake-key")
+    monkeypatch.setenv("GEMINI_VISION_ROUTING", "orchestrated")
+    monkeypatch.setenv("GEMINI_VISION_FAST_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("GEMINI_VISION_STRONG_MODEL", "gemini-4-hydrogen")
+
+    doc = pymupdf.open()
+    p1 = doc.new_page(width=595, height=842)
+    p1.insert_text(pymupdf.Point(45, 110), "Full Name:", fontsize=10, fontname="helv")
+    p1.draw_line(pymupdf.Point(130, 112), pymupdf.Point(450, 112))
+    pdf_path = _save_temp_pdf(doc)
+
+    calls = []
+
+    def fake_single_page(client, model_name, png_bytes, page_scrape):
+        pnum = page_scrape["page_number"]
+        calls.append((pnum, model_name))
+        if model_name == "gemini-3.5-flash-lite":
+            return (
+                pnum,
+                [
+                    {
+                        "type": "text",
+                        "field_key": "full_name",
+                        "label": "Full Name",
+                        "question_text": "Full Name:",
+                        "x_pct": 0.22,
+                        "y_pct": 0.12,
+                        "width_pct": 0.5,
+                        "height_pct": 0.025,
+                        "page_number": pnum,
+                        "confidence": 0.65,
+                        "detection_source": "vision",
+                    }
+                ],
+                "Page 1 summary",
+                [],
+                None,
+                None,
+            )
+        raise TimeoutError("ReadTimeout waiting for strong model")
+
+    try:
+        candidates = [_make_page_scrape(1, page_type="digital_flat")]
+        with patch("vision_analyzer._analyze_single_page_vision", side_effect=fake_single_page):
+            res = analyze_pages_with_vision(pdf_path, candidates)
+
+        assert (1, "gemini-3.5-flash-lite") in calls
+        assert (1, "gemini-4-hydrogen") in calls
+        assert 1 in res["inspected_pages"]
+        assert res["models_by_page"][1] == "gemini-3.5-flash-lite"
+        assert res["warning"] is None
+        assert len(res["mappings"]) == 1
+        assert res["mappings"][0]["field_key"] == "full_name"
+    finally:
+        if os.path.exists(pdf_path):
+            os.remove(pdf_path)
+
+
+def test_wave1_strong_timeout_falls_back_to_fast_model(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-fake-key")
+    monkeypatch.setenv("GEMINI_VISION_ROUTING", "orchestrated")
+    monkeypatch.setenv("GEMINI_VISION_FAST_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("GEMINI_VISION_STRONG_MODEL", "gemini-4-hydrogen")
+
+    doc = pymupdf.open()
+    p1 = doc.new_page(width=595, height=842)
+    p1.insert_text(pymupdf.Point(45, 110), "Options:", fontsize=10, fontname="helv")
+    pdf_path = _save_temp_pdf(doc)
+
+    calls = []
+
+    def fake_single_page(client, model_name, png_bytes, page_scrape):
+        pnum = page_scrape["page_number"]
+        calls.append((pnum, model_name))
+        if model_name == "gemini-4-hydrogen":
+            raise TimeoutError("ReadTimeout")
+        return (
+            pnum,
+            [
+                {
+                    "type": "checkbox",
+                    "field_key": "option",
+                    "label": "Option",
+                    "question_text": "Options:",
+                    "match_value": "Yes",
+                    "x_pct": 0.2,
+                    "y_pct": 0.14,
+                    "page_number": pnum,
+                    "confidence": 0.88,
+                    "detection_source": "vision",
+                }
+            ],
+            "Dense checkbox page",
+            [],
+            None,
+            None,
+        )
+
+    try:
+        dense_cb_ps = _make_page_scrape(
+            1,
+            page_type="digital_flat",
+            geometry={
+                "underlines": [],
+                "text_boxes": [],
+                "table_cells": [],
+                "checkbox_candidates": [{"cx_pct": 0.1, "cy_pct": 0.1} for _ in range(8)],
+                "radio_glyphs": [],
+                "large_boxes": [],
+            },
+        )
+        with patch("vision_analyzer._analyze_single_page_vision", side_effect=fake_single_page):
+            res = analyze_pages_with_vision(pdf_path, [dense_cb_ps])
+
+        assert calls == [(1, "gemini-4-hydrogen"), (1, "gemini-3.5-flash-lite")]
+        assert 1 in res["inspected_pages"]
+        assert res["models_by_page"][1] == "gemini-3.5-flash-lite"
+        assert res["warning"] is None
+        assert len(res["mappings"]) == 1
+    finally:
+        if os.path.exists(pdf_path):
+            os.remove(pdf_path)
