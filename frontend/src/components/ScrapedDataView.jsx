@@ -203,8 +203,7 @@ export default function ScrapedDataView({ activeTemplate, onOpenMapper }) {
       {/* Per-Page Structured Content Cards */}
       {visiblePages.length === 0 ? (
         <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-          No scraped text cached yet. Choose <strong>Re-scan PDF for Fields</strong> from the{' '}
-          <strong>•••</strong> menu to inspect this PDF.
+          No scraped text cached yet. Click <strong>Re-scan</strong> in the document toolbar above to inspect this PDF.
         </div>
       ) : (
         <div className="space-y-4">
