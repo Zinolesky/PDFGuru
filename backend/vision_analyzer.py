@@ -1314,6 +1314,11 @@ def analyze_pages_with_vision(
         ps["page_number"]: (png, ps) for png, ps in rendered_inputs
     }
 
+    routing = get_vision_routing_mode()
+    fast_model = get_vision_fast_model_name()
+    strong_model = get_vision_strong_model_name()
+    strong_failed_pages: set[int] = set()
+
     # Wave 1: Primary Vision pass across all candidate pages
     pool = ThreadPoolExecutor(max_workers=min(6, max(1, len(rendered_inputs))))
     futures = {
@@ -1337,6 +1342,15 @@ def analyze_pages_with_vision(
                     inspected_pages.add(page_num)
                     by_page[page_num] = page_fields
                     models_by_page[page_num] = used_model
+                    if (
+                        strong_model != fast_model
+                        and _select_initial_vision_model(
+                            inputs_by_page[page_num][1], prefer_strong=prefer_strong
+                        )
+                        == strong_model
+                        and used_model == fast_model
+                    ):
+                        strong_failed_pages.add(page_num)
                     if summary:
                         page_summaries[page_num] = summary
                     if kvs:
@@ -1354,13 +1368,12 @@ def analyze_pages_with_vision(
         pool.shutdown(wait=False, cancel_futures=True)
 
     # Wave 2: Strictly non-destructive strong escalation on up to 2 fast-model pages
-    routing = get_vision_routing_mode()
-    fast_model = get_vision_fast_model_name()
-    strong_model = get_vision_strong_model_name()
     remaining = VISION_TOTAL_BUDGET_S - (time.monotonic() - started_at)
     if routing == "orchestrated" and fast_model != strong_model and remaining >= 20.0:
         esc_candidates: List[Tuple[float, int, int]] = []
         for pnum in sorted(inspected_pages):
+            if pnum in strong_failed_pages:
+                continue
             if models_by_page.get(pnum) != fast_model:
                 continue
             cur_fields = by_page.get(pnum, [])
