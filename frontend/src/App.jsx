@@ -12,6 +12,7 @@ import {
   updateCachedTemplateScraped,
 } from './lib/templateCache';
 import {
+  AlertTriangle,
   FileUp,
   Moon,
   Plus,
@@ -311,7 +312,43 @@ export default function App() {
         }
       }
 
-      // Container restarted or local-only template -> transparently re-upload from cache/Blob
+      // Container restarted or local-only template -> reuse existing Blob URL if available
+      if (template.blob_url) {
+        const blobFilename =
+          template.name && template.name.toLowerCase().endsWith('.pdf')
+            ? template.name
+            : `${template.name || 'document'}.pdf`;
+        const ingestFromBlob = async (useVisionFlag) =>
+          apiFetch('/api/templates/from-blob', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              blob_url: template.blob_url,
+              blob_pathname: template.blob_pathname || undefined,
+              filename: blobFilename,
+              auto_analyze: true,
+              use_vision: useVisionFlag,
+            }),
+          });
+
+        let blobRes = await ingestFromBlob(true);
+        if (blobRes.status === 504 || blobRes.status === 502) {
+          blobRes = await ingestFromBlob(false);
+        }
+        if (blobRes.ok) {
+          const created = await blobRes.json();
+          await saveCachedTemplate(created);
+          migrateTemplateDraft(template, created);
+          if (template.pdf_filename && template.pdf_filename !== created.pdf_filename) {
+            await deleteCachedTemplate(template.pdf_filename);
+          }
+          await fetchTemplates(created.id, created.pdf_filename);
+          setSelectedTemplateId(created.id);
+          return created;
+        }
+      }
+
+      // Otherwise transparently re-upload from local IndexedDB cache
       const pdfFile = await fetchTemplatePdfFile(template);
       if (!pdfFile) {
         throw new Error(
@@ -604,7 +641,11 @@ export default function App() {
             }`}
           >
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              {appNotice.type === 'error' ? (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
               <span>{appNotice.text}</span>
             </div>
             <button
