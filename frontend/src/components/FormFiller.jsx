@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   FileCheck2,
   X,
@@ -179,6 +180,7 @@ export default function FormFiller({
     setGeneratedPdfBlob(null);
     setParserInfo(null);
     setRemovedUndo(null);
+    setStatusMessage(null);
     setLeftTab((activeTemplate.mappings?.length || 0) === 0 ? 'scraped' : 'fill');
   }, [activeTemplate?.pdf_filename, activeTemplate?.id]);
 
@@ -550,6 +552,13 @@ export default function FormFiller({
 
         if (!statelessMode) {
           multipart.append('template_id', String(activeTemplate.id));
+          if (activeTemplate.blob_url) {
+            multipart.append('blob_url', activeTemplate.blob_url);
+            multipart.append(
+              'mappings_json',
+              JSON.stringify(_serializeMappingsPayload(sourceMappings))
+            );
+          }
           if (Array.isArray(overrideMappings) || hasPositionEdits) {
             const overrides = {};
             sourceMappings.forEach((m) => {
@@ -864,7 +873,11 @@ export default function FormFiller({
           }`}
         >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            {statusMessage.type === 'error' ? (
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            )}
             <span>{statusMessage.text}</span>
           </div>
           <div className="flex items-center gap-2">
