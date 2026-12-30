@@ -2201,8 +2201,11 @@ def _reconcile_vision_with_geometry(
     existing_labels = {_norm_tok(m.get("label")) for m in vision_fields if m.get("label")}
     recovered: List[Dict[str, Any]] = []
 
+    ph_pt = float(page_scrape.get("height") or 842.0)
     for gm in geom_candidates:
         if gm.get("type") not in ("text", "multiline"):
+            continue
+        if float(gm.get("confidence") or 0.0) < 0.76:
             continue
         gw = float(gm.get("width_pct") or 0.0)
         gh = float(gm.get("height_pct") or 0.02)
@@ -2252,6 +2255,10 @@ def _reconcile_vision_with_geometry(
 
         gm_copy = dict(gm)
         gm_copy["detection_source"] = "geometry_reconciled"
+        if gm_copy.get("type") == "multiline":
+            gm_copy["font_size"] = max(float(gm_copy.get("font_size") or 0.0), 11.5)
+        else:
+            gm_copy["font_size"] = round(max(11.5, min(14.5, max(0.018, gh) * ph_pt * 0.60)), 1)
         recovered.append(gm_copy)
         existing_keys.add(_norm_tok(fk_raw))
         if lbl_raw:
